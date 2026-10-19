@@ -27,8 +27,8 @@ const PersonDisplay: React.FC<{ person: Person | null }> = ({ person }) => {
             )}
             <p className="mt-2 font-semibold text-lg text-gray-800 flex items-center gap-2">
               <span>{person.name}</span>
-              <div title="Nam">{person.gender === Gender.Male && <MaleIcon className="w-5 h-5 text-blue-500" />}</div>
-              <div title="Nữ">{person.gender === Gender.Female && <FemaleIcon className="w-5 h-5 text-pink-500" />}</div>
+              <span className="inline-flex" title="Nam">{person.gender === Gender.Male && <MaleIcon className="w-5 h-5 text-blue-500" />}</span>
+              <span className="inline-flex" title="Nữ">{person.gender === Gender.Female && <FemaleIcon className="w-5 h-5 text-pink-500" />}</span>
             </p>
         </div>
     );
@@ -39,7 +39,7 @@ const RelationshipModal: React.FC<RelationshipModalProps> = ({ isOpen, onClose, 
   if (!isOpen || !person1 || !person2) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/50 flex justify-center items-center z-50 p-4">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-lg">
         <div className="p-6 relative">
           <button onClick={onClose} className="absolute top-4 right-4 text-gray-500 hover:text-gray-800">

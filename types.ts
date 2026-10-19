@@ -10,7 +10,10 @@ export interface Person {
   gender: Gender;
   birthDate?: string;
   deathDate?: string;
+  /** @deprecated Single date shared by all marriages; read through getWeddingDate(). */
   weddingDate?: string;
+  /** Wedding date per marriage, keyed by spouse id (kept in sync on both spouses). */
+  weddingDates?: Record<string, string>;
   photoUrl?: string;
   bio?: string;
   motherId?: string;

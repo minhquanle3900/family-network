@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Person, Gender } from '../types';
-import { calculateAge } from '../utils/calculateAge';
+import { calculateAge, isPresumedLiving, MAX_PLAUSIBLE_AGE } from '../utils/calculateAge';
 import UserIcon from './icons/UserIcon';
 import SimplePieChart from './SimplePieChart';
 
@@ -47,7 +47,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
 
     const stats = useMemo(() => {
         const totalMembers = peopleList.length;
-        const livingMembers = peopleList.filter(p => !p.deathDate);
+        const livingMembers = peopleList.filter(isPresumedLiving);
         const deceasedMembers = peopleList.filter(p => !!p.deathDate);
         
         const maleCount = peopleList.filter(p => p.gender === Gender.Male).length;
@@ -85,7 +85,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
             return acc;
         }, {} as Record<string, number>);
         
-        const branchData = Object.entries(branches).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+        const branchData = Object.entries(branches as Record<string, number>).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
 
         const getGenerationCount = () => {
              if (!rootId) return 0;
@@ -110,18 +110,20 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
         }
         
         const commonNames = peopleList
-            .map(p => p.name.split(' ').pop()) // Get last name or main name
+            // Given name = last word, ignoring notes in parentheses such as "(Chi 1)" and bare numbers.
+            .map(p => p.name.replace(/\([^)]*\)/g, '').trim().split(/\s+/).filter(word => !/^\d+$/.test(word)).pop())
             .reduce((acc, name) => {
                 if (name) acc[name] = (acc[name] || 0) + 1;
                 return acc;
             }, {} as Record<string, number>);
 
-        const topNames = Object.entries(commonNames).sort((a,b) => b[1] - a[1]).slice(0, 5);
+        const topNames = Object.entries(commonNames as Record<string, number>).sort((a,b) => b[1] - a[1]).slice(0, 5);
         
 
         return {
             totalMembers,
             livingCount: livingMembers.length,
+            unknownCount: totalMembers - livingMembers.length - deceasedMembers.length,
             deceasedCount: deceasedMembers.length,
             maleCount,
             femaleCount,
@@ -161,6 +163,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
                             <div className="space-y-2">
                                 <p className="font-bold text-lg">{stats.livingCount} <span className="text-sm font-normal text-gray-500">người còn sống</span></p>
                                 <p className="font-bold text-lg">{stats.deceasedCount} <span className="text-sm font-normal text-gray-500">người đã mất</span></p>
+                                {stats.unknownCount > 0 && (
+                                    <p className="font-bold text-lg" title={`Không có ngày mất nhưng đã quá ${MAX_PLAUSIBLE_AGE} tuổi`}>{stats.unknownCount} <span className="text-sm font-normal text-gray-500">chưa rõ ngày mất</span></p>
+                                )}
                             </div>
                         </div>
                     </div>

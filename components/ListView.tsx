@@ -3,7 +3,7 @@ import { Person, Gender } from '../types';
 import UserIcon from './icons/UserIcon';
 import PencilIcon from './icons/PencilIcon';
 import TrashIcon from './icons/TrashIcon';
-import { calculateAge, calculateAgeInMonths } from '../utils/calculateAge';
+import { calculateAge, calculateAgeInMonths, MAX_PLAUSIBLE_AGE } from '../utils/calculateAge';
 import MaleIcon from './icons/MaleIcon';
 import FemaleIcon from './icons/FemaleIcon';
 
@@ -58,7 +58,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                 <tr key={person.id} onClick={() => onView(person)} className={`hover:bg-gray-100 cursor-pointer transition-colors ${isDeceased ? 'bg-gray-50' : ''}`}>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="flex items-center">
-                      <div className="flex-shrink-0 h-10 w-10">
+                      <div className="shrink-0 h-10 w-10">
                         {person.photoUrl ? (
                           <img className={`h-10 w-10 rounded-full object-cover ${isDeceased ? 'grayscale' : ''}`} src={person.photoUrl} alt={person.name} />
                         ) : (
@@ -70,8 +70,8 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                       <div className="ml-4">
                         <div className={`text-sm font-medium ${isDeceased ? 'text-gray-700' : 'text-gray-900'} flex items-center gap-1.5`}>
                           {person.name}
-                          <div title="Nam">{person.gender === Gender.Male && <MaleIcon className="w-3.5 h-3.5 text-blue-500" />}</div>
-                          <div title="Nữ">{person.gender === Gender.Female && <FemaleIcon className="w-3.5 h-3.5 text-pink-500" />}</div>
+                          <span className="inline-flex" title="Nam">{person.gender === Gender.Male && <MaleIcon className="w-3.5 h-3.5 text-blue-500" />}</span>
+                          <span className="inline-flex" title="Nữ">{person.gender === Gender.Female && <FemaleIcon className="w-3.5 h-3.5 text-pink-500" />}</span>
                         </div>
                       </div>
                     </div>
@@ -94,7 +94,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                       <span className={`text-sm font-semibold ${isDeceased ? 'text-gray-600' : 'text-green-700'}`}>
                         {(() => {
                             if (!isDeceased) {
-                                return `${age} tuổi`;
+                                return age > MAX_PLAUSIBLE_AGE ? 'Chưa rõ ngày mất' : `${age} tuổi`;
                             }
 
                             // Deceased

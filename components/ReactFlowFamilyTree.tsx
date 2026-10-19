@@ -1,17 +1,21 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import ReactFlow, {
   ReactFlowProvider,
   useNodesState,
   useEdgesState,
+  useReactFlow,
   Controls,
   MiniMap,
   Background,
   Panel,
+  Node,
+  Edge,
+  MarkerType,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 
-import { Person, People } from '../types';
-import { getLayoutedElements } from '../utils/layout';
+import { Person, People, Gender } from '../types';
+import { buildFamilyGraph, FamilyEdgeKind, NODE_WIDTH } from '../utils/layout';
 import FamilyNode from './FamilyNode';
 
 interface ReactFlowFamilyTreeProps {
@@ -35,124 +39,111 @@ interface ReactFlowFamilyTreeProps {
 const nodeTypes = {
   familyNode: FamilyNode,
 };
+// Dev-only note: React Flow still logs error002 ("new nodeTypes object") once on mount. It is
+// a false positive of React StrictMode running React Flow's internal useMemo twice; `nodeTypes`
+// is a module constant, and the warning fires before an `onError` prop could intercept it.
 
-const nodeWidth = 160;
-const nodeHeight = 150;
+const EDGE_STYLES: Record<FamilyEdgeKind, Partial<Edge>> = {
+  birth: { type: 'smoothstep', style: { stroke: '#888', strokeWidth: 2 } },
+  adopted: {
+    type: 'smoothstep',
+    style: { stroke: '#10b981', strokeWidth: 2, strokeDasharray: '6,4' },
+    label: 'con nuôi',
+    labelStyle: { fontSize: 10, fill: '#047857' },
+    labelBgStyle: { fill: '#ecfdf5' },
+  },
+  spouse: {
+    type: 'straight',
+    style: { stroke: '#f43f5e', strokeWidth: 2, strokeDasharray: '5,5' },
+  },
+};
 
-const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({ rootId, people, ...rest }) => {
-  const { initialNodes, initialEdges } = useMemo(() => {
-    const nodes = [];
-    const edges = [];
-    const processed = new Set<string>();
+const LegendLine: React.FC<{ color: string; dashed?: boolean; label: string }> = ({ color, dashed, label }) => (
+  <div className="flex items-center gap-2">
+    <svg width="28" height="6" aria-hidden="true">
+      <line x1="0" y1="3" x2="28" y2="3" stroke={color} strokeWidth="2" strokeDasharray={dashed ? '5,4' : undefined} />
+    </svg>
+    <span>{label}</span>
+  </div>
+);
 
-    const queue: string[] = [rootId];
-    processed.add(rootId);
+const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
+  rootId,
+  people,
+  getPerson,
+  onNodeClick,
+  onEdit,
+  onDelete,
+  onAddChild,
+  onSetRoot,
+  displayOptions,
+  isLinkingActive,
+  selectedLinkingId,
+  findRelationship,
+}) => {
+  const { fitView } = useReactFlow();
 
-    while (queue.length > 0) {
-      const personId = queue.shift()!;
-      const person = people[personId];
-      if (!person) continue;
+  // Layout depends only on the data, the root and whether spouses are shown.
+  const graph = useMemo(
+    () => buildFamilyGraph(people, rootId, displayOptions.showSpouses),
+    [people, rootId, displayOptions.showSpouses]
+  );
 
-      const nodeData = {
-        person,
-        ...rest,
-        showAvatar: rest.displayOptions.showAvatars,
-        isSelectedForLinking: person.id === rest.selectedLinkingId,
-        onView: rest.onNodeClick,
-      };
-
-      nodes.push({
-        id: person.id,
+  const computedNodes = useMemo<Node[]>(
+    () =>
+      Object.entries(graph.positions).map(([id, position]) => ({
+        id,
         type: 'familyNode',
-        data: nodeData,
-        position: { x: 0, y: 0 }, // Position will be set by layouting
-        style: { width: nodeWidth, height: 'auto' },
-      });
+        position,
+        style: { width: NODE_WIDTH },
+        data: {
+          person: people[id],
+          getPerson,
+          onView: onNodeClick,
+          onEdit,
+          onDelete,
+          onAddChild,
+          onSetRoot,
+          findRelationship,
+          showAvatar: displayOptions.showAvatars,
+          isLinkingActive,
+          isSelectedForLinking: id === selectedLinkingId,
+        },
+      })),
+    [graph, people, getPerson, onNodeClick, onEdit, onDelete, onAddChild, onSetRoot, findRelationship, displayOptions.showAvatars, isLinkingActive, selectedLinkingId]
+  );
 
-      // Find children from this person
-      const children = Object.values(people).filter(
-        (p) => p.fatherId === personId || p.motherId === personId
-      );
+  const computedEdges = useMemo<Edge[]>(
+    () =>
+      graph.edges.map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle,
+        targetHandle: edge.targetHandle,
+        ...EDGE_STYLES[edge.kind],
+        ...(edge.kind === 'adopted' ? { markerEnd: { type: MarkerType.ArrowClosed, color: '#10b981' } } : {}),
+      })),
+    [graph]
+  );
 
-      // Add children to the queue and create edges
-      for (const child of children) {
-        if (!processed.has(child.id)) {
-          queue.push(child.id);
-          processed.add(child.id);
-        }
-        
-        // Add parent-child edges.
-        // This logic ensures exactly one edge is created per child.
-        // It prioritizes connecting from the father if he exists.
-        // The edge is only added when processing the designated parent.
-        const hasFather = !!child.fatherId;
-        if (hasFather && personId === child.fatherId) {
-          edges.push({
-            id: `e-${child.fatherId}-${child.id}`,
-            source: personId,
-            target: child.id,
-            animated: false,
-            style: { stroke: '#888', strokeWidth: 2 },
-          });
-        } else if (!hasFather && personId === child.motherId) {
-          // Fallback to mother if no father is recorded.
-          edges.push({
-            id: `e-${child.motherId}-${child.id}`,
-            source: personId,
-            target: child.id,
-            animated: false,
-            style: { stroke: '#888', strokeWidth: 2 },
-          });
-        }
-      }
-      
-      // Handle spouse connections if enabled
-      if (rest.displayOptions.showSpouses && person.spouseIds) {
-        for (const spouseId of person.spouseIds) {
-            const spouse = people[spouseId];
-            if (spouse && !processed.has(spouseId)) {
-                // Add spouse to be processed, but not as a child.
-                // It should appear at the same level.
-                // The layout algorithm should handle placing them close.
-                 if(!nodes.some(n => n.id === spouseId)){
-                    nodes.push({
-                        id: spouse.id,
-                        type: 'familyNode',
-                        data: {
-                            person: spouse,
-                            ...rest,
-                            showAvatar: rest.displayOptions.showAvatars,
-                            isSelectedForLinking: spouse.id === rest.selectedLinkingId,
-                            onView: rest.onNodeClick,
-                        },
-                        position: { x: 0, y: 0 },
-                        style: { width: nodeWidth, height: 'auto' },
-                    });
-                 }
-                
-                // Add an edge between spouses, but only once.
-                if (person.id < spouseId) {
-                    edges.push({
-                        id: `e-${personId}-${spouseId}`,
-                        source: personId,
-                        target: spouseId,
-                        type: 'smoothstep', // or 'straight'
-                        style: { stroke: '#f43f5e', strokeWidth: 2, strokeDasharray: '5,5'},
-                        // label: 'Vợ/Chồng'
-                    });
-                }
-            }
-        }
-      }
-    }
-    
-    const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(nodes, edges, 'TB');
+  const [nodes, setNodes, onNodesChange] = useNodesState(computedNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(computedEdges);
 
-    return { initialNodes: layoutedNodes, initialEdges: layoutedEdges };
-  }, [rootId, people, rest]);
+  // useNodesState/useEdgesState only read their argument on mount; push every
+  // recomputed layout into them so the tree follows data, root and option changes.
+  useEffect(() => {
+    setNodes(computedNodes);
+  }, [computedNodes, setNodes]);
+  useEffect(() => {
+    setEdges(computedEdges);
+  }, [computedEdges, setEdges]);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+  // Re-frame the tree when switching to another branch/subtree or toggling spouses.
+  useEffect(() => {
+    const timer = setTimeout(() => fitView({ padding: 0.15, duration: 300 }), 50);
+    return () => clearTimeout(timer);
+  }, [rootId, displayOptions.showSpouses, fitView]);
 
   return (
     <ReactFlow
@@ -161,21 +152,27 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({ rootId, peopl
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       nodeTypes={nodeTypes}
-      fitView
+      nodesConnectable={false}      fitView
+      fitViewOptions={{ padding: 0.15 }}
+      minZoom={0.1}
       className="bg-white"
     >
-      <Controls />
-      <MiniMap nodeColor={(node) => (node.data.person.gender === 'Nam' ? '#3b82f6' : '#ec4899')} />
+      <Controls showInteractive={false} />
+      <MiniMap pannable zoomable nodeColor={(node) => (node.data.person?.gender === Gender.Male ? '#3b82f6' : node.data.person?.gender === Gender.Female ? '#ec4899' : '#9ca3af')} />
       <Background gap={16} />
+      <Panel position="top-left" className="bg-white/90 rounded-md shadow-sm px-3 py-2 text-xs text-gray-600 space-y-1">
+        <LegendLine color="#888" label="Con ruột" />
+        <LegendLine color="#10b981" dashed label="Con nuôi" />
+        {displayOptions.showSpouses && <LegendLine color="#f43f5e" dashed label="Vợ chồng" />}
+      </Panel>
     </ReactFlow>
   );
 };
 
-
 const ReactFlowWrapper: React.FC<ReactFlowFamilyTreeProps> = (props) => (
-    <ReactFlowProvider>
-        <ReactFlowFamilyTree {...props} />
-    </ReactFlowProvider>
+  <ReactFlowProvider>
+    <ReactFlowFamilyTree {...props} />
+  </ReactFlowProvider>
 );
 
 export default ReactFlowWrapper;

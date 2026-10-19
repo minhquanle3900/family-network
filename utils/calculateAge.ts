@@ -56,3 +56,14 @@ export const calculateAgeInMonths = (birthDate: string, deathDate: string): numb
 
     return Math.max(0, months);
 };
+
+/** Older than this with no death date recorded almost certainly means the death date is missing. */
+export const MAX_PLAUSIBLE_AGE = 110;
+
+/** True when the person has no death date and is young enough to plausibly be alive. */
+export const isPresumedLiving = (person: Pick<Person, 'birthDate' | 'deathDate'>): boolean =>
+  !person.deathDate && (calculateAge(person.birthDate) ?? 0) <= MAX_PLAUSIBLE_AGE;
+
+/** No death date recorded, but too old to still be alive. */
+export const isDeathDateMissing = (person: Pick<Person, 'birthDate' | 'deathDate'>): boolean =>
+  !person.deathDate && !isPresumedLiving(person);

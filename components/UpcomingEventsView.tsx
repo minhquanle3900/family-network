@@ -1,8 +1,14 @@
 import React, { useMemo } from 'react';
 import { Person, Gender } from '../types';
 import EventTypeIcon from './EventTypeIcon';
+import { isPresumedLiving } from '../utils/calculateAge';
 import MaleIcon from './icons/MaleIcon';
 import FemaleIcon from './icons/FemaleIcon';
+import { getWeddingDate } from '../utils/marriage';
+import { formatLunarDate, isoToLunar, lunarAnniversaryInYear, solarToLunar } from '../utils/lunarCalendar';
+
+const deathAnniversaryLabel = (years: number) =>
+  years === 1 ? 'Giỗ đầu' : years === 2 ? 'Giỗ hết (đại tường)' : `Giỗ ${years} năm`;
 
 type EventType = 'Sinh nhật' | 'Giỗ' | 'Ngày cưới' | 'Mừng thọ' | 'Đầy tháng' | '100 ngày mất';
 
@@ -25,10 +31,11 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
   today.setHours(0, 0, 0, 0);
   const oneYearFromNow = new Date(today);
   oneYearFromNow.setFullYear(today.getFullYear() + 1);
+  const todayLunarYear = solarToLunar({ day: today.getDate(), month: today.getMonth() + 1, year: today.getFullYear() }).year;
 
   peopleList.forEach(person => {
     // 1. Birthday for living people
-    if (person.birthDate && !person.deathDate) {
+    if (person.birthDate && isPresumedLiving(person)) {
       const birthDate = new Date(person.birthDate);
       const thisYearBirthday = new Date(today.getFullYear(), birthDate.getMonth(), birthDate.getDate());
       
@@ -43,7 +50,7 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
     }
 
     // 2. Longevity for living people
-    if (person.birthDate && !person.deathDate) {
+    if (person.birthDate && isPresumedLiving(person)) {
         const birthDate = new Date(person.birthDate);
         const longevityAges = [70, 80, 90, 100];
         longevityAges.forEach(age => {
@@ -57,18 +64,17 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
         });
     }
 
-    // 3. Death Anniversary
-    if (person.deathDate) {
-      const deathDate = new Date(person.deathDate);
-      const thisYearAnniversary = new Date(today.getFullYear(), deathDate.getMonth(), deathDate.getDate());
-      
-      const nextAnniversary = thisYearAnniversary < today
-        ? new Date(today.getFullYear() + 1, deathDate.getMonth(), deathDate.getDate())
-        : thisYearAnniversary;
-
-      if (nextAnniversary < oneYearFromNow) {
-        const years = nextAnniversary.getFullYear() - deathDate.getFullYear();
-        allEvents.push({ date: nextAnniversary, person, type: 'Giỗ', description: `Giỗ ${years} năm` });
+    // 3. Death anniversary (giỗ), kept on the lunar calendar as is customary
+    const lunarDeath = isoToLunar(person.deathDate);
+    if (lunarDeath) {
+      for (const lunarYear of [todayLunarYear, todayLunarYear + 1]) {
+        if (lunarYear <= lunarDeath.year) continue;
+        const date = lunarAnniversaryInYear(lunarDeath, lunarYear);
+        if (date && date >= today && date < oneYearFromNow) {
+          const lunarLabel = formatLunarDate({ ...lunarDeath, year: lunarYear, isLeapMonth: false }, false);
+          allEvents.push({ date, person, type: 'Giỗ', description: `${deathAnniversaryLabel(lunarYear - lunarDeath.year)} · ngày ${lunarLabel} âm lịch` });
+          break;
+        }
       }
     }
     
@@ -83,7 +89,7 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
     }
 
     // 5. Full month celebration
-    if (person.birthDate && !person.deathDate) {
+    if (person.birthDate && isPresumedLiving(person)) {
         const birthDate = new Date(person.birthDate);
         const fullMonthDate = new Date(birthDate);
         fullMonthDate.setMonth(birthDate.getMonth() + 1);
@@ -92,30 +98,29 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
         }
     }
 
-    // 6. Wedding Anniversary
-    if (person.weddingDate && !person.deathDate) {
-        const spouses = person.spouseIds?.map(id => getPerson(id)).filter((p): p is Person => !!p) ?? [];
-        const livingSpouses = spouses.filter(s => !s.deathDate);
-        const shouldCalculate = !spouses.some(s => s.id < person.id);
+    // 6. Wedding anniversary, once per couple while both are alive
+    if (isPresumedLiving(person)) {
+      person.spouseIds?.forEach(spouseId => {
+        const spouse = getPerson(spouseId);
+        const weddingDateStr = spouse && getWeddingDate(person, spouse);
+        if (!spouse || !isPresumedLiving(spouse) || person.id > spouse.id || !weddingDateStr) return;
 
-        if (livingSpouses.length > 0 && shouldCalculate) {
-            const weddingDate = new Date(person.weddingDate);
-            const thisYearAnniversary = new Date(today.getFullYear(), weddingDate.getMonth(), weddingDate.getDate());
+        const weddingDate = new Date(weddingDateStr);
+        const thisYearAnniversary = new Date(today.getFullYear(), weddingDate.getMonth(), weddingDate.getDate());
+        const nextAnniversary = thisYearAnniversary < today
+          ? new Date(today.getFullYear() + 1, weddingDate.getMonth(), weddingDate.getDate())
+          : thisYearAnniversary;
 
-            const nextAnniversary = thisYearAnniversary < today
-                ? new Date(today.getFullYear() + 1, weddingDate.getMonth(), weddingDate.getDate())
-                : thisYearAnniversary;
-
-            if (nextAnniversary < oneYearFromNow) {
-                const years = nextAnniversary.getFullYear() - weddingDate.getFullYear();
-                allEvents.push({
-                  date: nextAnniversary,
-                  person,
-                  type: 'Ngày cưới',
-                  description: `Kỷ niệm ${years} năm ngày cưới`,
-                });
-            }
+        if (nextAnniversary < oneYearFromNow) {
+          const years = nextAnniversary.getFullYear() - weddingDate.getFullYear();
+          allEvents.push({
+            date: nextAnniversary,
+            person,
+            type: 'Ngày cưới',
+            description: `Kỷ niệm ${years} năm ngày cưới với ${spouse.name}`,
+          });
         }
+      });
     }
   });
 
@@ -164,14 +169,14 @@ const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, get
                 <h2 className="text-xl font-bold text-gray-700 mb-4 pb-2 border-b-2 border-gray-200">{title}</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {events.map((event, index) => (
-                        <div key={index} className="bg-white p-4 rounded-lg shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer" onClick={() => onViewPerson(event.person)}>
+                        <div key={index} className="bg-white p-4 rounded-lg shadow-xs border border-gray-100 hover:shadow-md transition-shadow cursor-pointer" onClick={() => onViewPerson(event.person)}>
                             <div className="flex items-start space-x-4">
                                 <EventTypeIcon type={event.type} />
                                 <div className="flex-1">
                                     <p className="font-bold text-gray-800 flex items-center gap-1.5">
                                       <span>{event.person.name}</span>
-                                      <div title="Nam">{event.person.gender === Gender.Male && <MaleIcon className="w-4 h-4 text-blue-500" />}</div>
-                                      <div title="Nữ">{event.person.gender === Gender.Female && <FemaleIcon className="w-4 h-4 text-pink-500" />}</div>
+                                      <span className="inline-flex" title="Nam">{event.person.gender === Gender.Male && <MaleIcon className="w-4 h-4 text-blue-500" />}</span>
+                                      <span className="inline-flex" title="Nữ">{event.person.gender === Gender.Female && <FemaleIcon className="w-4 h-4 text-pink-500" />}</span>
                                     </p>
                                     <p className="text-sm text-gray-600">{event.description}</p>
                                     <p className="text-sm font-semibold text-blue-600 mt-1">{formatDate(event.date)}</p>

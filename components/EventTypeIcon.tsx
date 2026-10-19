@@ -63,7 +63,7 @@ const EventTypeIcon: React.FC<EventTypeIconProps> = ({ type }) => {
   const config = iconConfig[type] || iconConfig['Giỗ'];
   
   return (
-    <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${config.color}`}>
+    <div className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${config.color}`}>
       {config.icon}
     </div>
   );

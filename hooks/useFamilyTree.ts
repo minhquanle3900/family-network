@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { People, Person, Gender } from '../types';
+import { findRelationship as findKinship } from '../utils/relationship';
+import { FamilyTreeData } from '../utils/backup';
 
 const LOCAL_STORAGE_KEY = 'familyTreeData';
 
-const getInitialData = (): { people: People; rootId: string | null } => {
+const getInitialData = (): FamilyTreeData => {
   const savedData = localStorage.getItem(LOCAL_STORAGE_KEY);
   if (savedData) {
     try {
@@ -67,31 +69,56 @@ const getInitialData = (): { people: People; rootId: string | null } => {
 };
 
 
+/**
+ * Mirrors person `id`'s spouse links (and per-marriage wedding dates) onto everyone who is
+ * or was their spouse. Mutates only the `people` copy it is given, replacing changed spouses.
+ */
+const syncSpouses = (people: People, id: string, previousSpouseIds: string[]): void => {
+  const person = people[id];
+  const current = person.spouseIds || [];
+  for (const spouseId of new Set([...previousSpouseIds, ...current])) {
+    const spouse = people[spouseId];
+    if (!spouse) continue;
+    const linked = current.includes(spouseId);
+    const spouseIds = linked
+      ? (spouse.spouseIds?.includes(id) ? spouse.spouseIds : [...(spouse.spouseIds || []), id])
+      : (spouse.spouseIds || []).filter(sid => sid !== id);
+    const weddingDates = { ...spouse.weddingDates };
+    // Only overwrite the spouse's date when this person carries per-marriage dates (the form always does).
+    if (!linked) delete weddingDates[id];
+    else if (person.weddingDates) {
+      const date = person.weddingDates[spouseId];
+      if (date) weddingDates[id] = date; else delete weddingDates[id];
+    }
+    people[spouseId] = { ...spouse, spouseIds, weddingDates };
+  }
+};
+
 export const useFamilyTree = () => {
   const [data, setData] = useState(getInitialData);
   const { people, rootId } = data;
 
+  const [storageError, setStorageError] = useState<string | null>(null);
+
   useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
+      setStorageError(null);
+    } catch (error) {
+      // Usually QuotaExceededError (~5 MB per site); keep working in memory and warn the user.
+      console.error('Could not save family tree to localStorage', error);
+      setStorageError('Không lưu được vào trình duyệt (có thể đã đầy bộ nhớ, thường do nhiều ảnh tải lên). Thay đổi mới sẽ mất khi tải lại trang — hãy tải bản sao lưu ngay và giảm bớt ảnh.');
+    }
   }, [data]);
 
   const addPerson = useCallback((personData: Omit<Person, 'id'>) => {
+    // Generate the id outside the updater so StrictMode's double invocation yields the same person.
+    const newId = new Date().getTime().toString();
     setData(prevData => {
-        const newId = new Date().getTime().toString();
         const newPerson: Person = { ...personData, id: newId };
         const newPeople = { ...prevData.people, [newId]: newPerson };
 
-        // Link spouses
-        if (newPerson.spouseIds) {
-            newPerson.spouseIds.forEach(spouseId => {
-                if (newPeople[spouseId]) {
-                    const spouse = newPeople[spouseId];
-                    if (!spouse.spouseIds?.includes(newId)) {
-                        spouse.spouseIds = [...(spouse.spouseIds || []), newId];
-                    }
-                }
-            });
-        }
+        syncSpouses(newPeople, newId, []);
 
         const newRootId = prevData.rootId === null ? newId : prevData.rootId;
         return { people: newPeople, rootId: newRootId };
@@ -104,31 +131,7 @@ export const useFamilyTree = () => {
         const oldPerson = newPeople[id];
         const updatedPerson = { ...oldPerson, ...personData };
         newPeople[id] = updatedPerson;
-
-        // Handle spouse relationship changes
-        const oldSpouseIds = oldPerson.spouseIds || [];
-        const newSpouseIds = updatedPerson.spouseIds || [];
-
-        const addedSpouses = newSpouseIds.filter(sid => !oldSpouseIds.includes(sid));
-        const removedSpouses = oldSpouseIds.filter(sid => !newSpouseIds.includes(sid));
-        
-        addedSpouses.forEach(spouseId => {
-            if (newPeople[spouseId]) {
-                const spouse = newPeople[spouseId];
-                if (!spouse.spouseIds?.includes(id)) {
-                    spouse.spouseIds = [...(spouse.spouseIds || []), id];
-                }
-            }
-        });
-
-        removedSpouses.forEach(spouseId => {
-            if (newPeople[spouseId]) {
-                const spouse = newPeople[spouseId];
-                if (spouse.spouseIds?.includes(id)) {
-                    spouse.spouseIds = spouse.spouseIds.filter(sid => sid !== id);
-                }
-            }
-        });
+        syncSpouses(newPeople, id, oldPerson.spouseIds || []);
 
         return { ...prevData, people: newPeople };
     });
@@ -145,19 +148,20 @@ export const useFamilyTree = () => {
 
         delete newPeople[id];
 
-        // Clean up spouse references
-        personToDelete.spouseIds?.forEach(spouseId => {
-            if (newPeople[spouseId]) {
-                newPeople[spouseId].spouseIds = newPeople[spouseId].spouseIds?.filter(sid => sid !== id);
-            }
-        });
-
-        // Clean up parent references
+        // Clean up spouse and parent references, copying every person that changes
         (Object.values(newPeople) as Person[]).forEach((p) => {
-            if (p.fatherId === id) p.fatherId = undefined;
-            if (p.motherId === id) p.motherId = undefined;
-            if (p.adoptiveFatherId === id) p.adoptiveFatherId = undefined;
-            if (p.adoptiveMotherId === id) p.adoptiveMotherId = undefined;
+            const refsDeleted = p.spouseIds?.includes(id) || p.fatherId === id || p.motherId === id
+                || p.adoptiveFatherId === id || p.adoptiveMotherId === id;
+            if (!refsDeleted) return;
+            newPeople[p.id] = {
+                ...p,
+                spouseIds: p.spouseIds?.filter(sid => sid !== id),
+                weddingDates: p.weddingDates && Object.fromEntries(Object.entries(p.weddingDates).filter(([sid]) => sid !== id)),
+                fatherId: p.fatherId === id ? undefined : p.fatherId,
+                motherId: p.motherId === id ? undefined : p.motherId,
+                adoptiveFatherId: p.adoptiveFatherId === id ? undefined : p.adoptiveFatherId,
+                adoptiveMotherId: p.adoptiveMotherId === id ? undefined : p.adoptiveMotherId,
+            };
         });
 
         const newRootId = prevData.rootId === id ? (Object.keys(newPeople)[0] || null) : prevData.rootId;
@@ -171,32 +175,17 @@ export const useFamilyTree = () => {
   }, [people]);
   
   const getChildren = useCallback((personId: string): Person[] => {
-    const person = getPerson(personId);
-    if (!person) return [];
-  
-    return (Object.values(people) as Person[]).filter((child) => {
-      // Check for biological relationship
-      if (person.gender === Gender.Male && child.fatherId === personId) {
-        return true;
-      }
-      if (person.gender === Gender.Female && child.motherId === personId) {
-        return true;
-      }
-  
-      // Check for adoptive relationship
-      if (person.gender === Gender.Male && child.adoptiveFatherId === personId) {
-        return true;
-      }
-      if (person.gender === Gender.Female && child.adoptiveMotherId === personId) {
-        return true;
-      }
-  
-      // If the person has spouses, check if any spouse is the other parent.
-      // This logic is complex and might be better handled by checking both parents.
-      // A simpler approach is to find all children where this person is a parent, regardless of the other parent.
-      return false;
-    });
-  }, [people, getPerson]);
+    if (!people[personId]) return [];
+
+    // Match on the parent links themselves, not on the parent's gender, so a gender
+    // change (or Gender.Other) never hides children.
+    return (Object.values(people) as Person[]).filter((child) =>
+      child.fatherId === personId ||
+      child.motherId === personId ||
+      child.adoptiveFatherId === personId ||
+      child.adoptiveMotherId === personId
+    );
+  }, [people]);
 
 
   const getBranchFounders = useCallback(() => {
@@ -207,120 +196,16 @@ export const useFamilyTree = () => {
     return getChildren(rootId).filter(child => child.branch);
   }, [rootId, getPerson, getChildren]);
 
-  const findRelationship = useCallback((person1Id: string, person2Id: string): string => {
-    if (person1Id === person2Id) return "Chính họ";
+  const findRelationship = useCallback(
+    (person1Id: string, person2Id: string): string => findKinship(people, person1Id, person2Id),
+    [people]
+  );
 
-    const person1 = getPerson(person1Id);
-    const person2 = getPerson(person2Id);
-    if (!person1 || !person2) return "Không rõ";
+  /** Replaces the whole tree, e.g. when restoring a backup or importing GEDCOM. */
+  const replaceData = useCallback((next: FamilyTreeData) => setData(next), []);
 
-    // The function returns the relationship of person1 TO person2.
-    // E.g., if person1 is the son of person2, it returns "Con trai".
+  // Memoized so consumers' effects and memos don't re-run on every render.
+  const peopleList = useMemo(() => Object.values(people) as Person[], [people]);
 
-    // 1. Check direct relationships first
-    if (person1.spouseIds?.includes(person2Id)) return person1.gender === Gender.Male ? "Chồng" : "Vợ";
-    if (person1.fatherId === person2Id || person1.motherId === person2Id) return person1.gender === Gender.Male ? "Con trai (ruột)" : "Con gái (ruột)";
-    if (person1.adoptiveFatherId === person2Id || person1.adoptiveMotherId === person2Id) return person1.gender === Gender.Male ? "Con trai (nuôi)" : "Con gái (nuôi)";
-    
-    if (person2.fatherId === person1Id || person2.motherId === person1Id) return person1.gender === Gender.Male ? "Cha (ruột)" : "Mẹ (ruột)";
-    if (person2.adoptiveFatherId === person1Id || person2.adoptiveMotherId === person1Id) return person1.gender === Gender.Male ? "Cha (nuôi)" : "Mẹ (nuôi)";
-
-    
-    // 2. For complex relationships, find the Most Recent Common Ancestor (MRCA)
-    const getAncestorsMap = (startId: string): Map<string, number> => {
-        const ancestors = new Map<string, number>();
-        const queue: { id: string; level: number }[] = [{ id: startId, level: 0 }];
-        let head = 0;
-        while(head < queue.length) {
-            const { id, level } = queue[head++];
-            if (ancestors.has(id)) continue; // Avoid cycles
-            ancestors.set(id, level);
-            const p = getPerson(id);
-            if (p) {
-                if (p.fatherId) queue.push({ id: p.fatherId, level: level + 1 });
-                if (p.motherId) queue.push({ id: p.motherId, level: level + 1 });
-                if (p.adoptiveFatherId) queue.push({ id: p.adoptiveFatherId, level: level + 1 });
-                if (p.adoptiveMotherId) queue.push({ id: p.adoptiveMotherId, level: level + 1 });
-            }
-        }
-        return ancestors;
-    };
-
-    const ancestors1 = getAncestorsMap(person1Id);
-    const ancestors2 = getAncestorsMap(person2Id);
-
-    let mrcaId: string | null = null;
-    let minLevel = Infinity;
-
-    // The MRCA is the common ancestor closest to person1 (i.e., with the smallest level from person1's perspective)
-    for (const [id, level] of ancestors1.entries()) {
-        if (ancestors2.has(id)) {
-            if (level < minLevel) {
-                minLevel = level;
-                mrcaId = id;
-            }
-        }
-    }
-
-    if (!mrcaId) return "Không có quan hệ huyết thống hoặc quan hệ nuôi";
-
-    const p1Level = ancestors1.get(mrcaId)!;
-    const p2Level = ancestors2.get(mrcaId)!;
-
-    // Case A: Direct ancestor/descendant
-    if (mrcaId === person1Id) { // person1 is an ancestor of person2
-        const generations = ["Cha/Mẹ", "Ông/Bà", "Cụ", "Kỵ"];
-        if (p2Level > 0) {
-            const rel = generations[p2Level - 1] || `${p2Level} đời trên`;
-             if (rel === "Cha/Mẹ") return person1.gender === Gender.Male ? "Cha" : "Mẹ";
-             if (rel === "Ông/Bà") return person1.gender === Gender.Male ? "Ông" : "Bà";
-             return rel;
-        }
-    }
-    if (mrcaId === person2Id) { // person2 is an ancestor of person1
-        const generations = ["Con", "Cháu", "Chắt", "Chút"];
-        if (p1Level > 0) {
-            return generations[p1Level - 1] || `Đời dưới ${p1Level} bậc`;
-        }
-    }
-
-    // Case B: Siblings
-    if (p1Level === 1 && p2Level === 1) {
-        if ((person1.fatherId && person1.fatherId === person2.fatherId && person1.motherId && person1.motherId === person2.motherId)) {
-            return "Anh/Chị/Em ruột";
-        }
-         if ((person1.adoptiveFatherId && person1.adoptiveFatherId === person2.adoptiveFatherId && person1.adoptiveMotherId && person1.adoptiveMotherId === person2.adoptiveMotherId)) {
-            return "Anh/Chị/Em nuôi";
-        }
-        if ((person1.fatherId && person1.fatherId === person2.fatherId) || (person1.motherId && person1.motherId === person2.motherId)) {
-            return "Anh/Chị/Em cùng cha khác mẹ / cùng mẹ khác cha";
-        }
-        return "Anh/Chị/Em"; // Fallback for complex family structures
-    }
-
-    // Case C: Uncle/Aunt <-> Nephew/Niece
-    if (p1Level === 2 && p2Level === 1) { // person2 is person1's uncle/aunt => person1 is person2's nephew/niece
-        return "Cháu";
-    }
-    if (p1Level === 1 && p2Level === 2) { // person1 is person2's uncle/aunt
-        return person1.gender === Gender.Male ? "Chú/Bác/Cậu" : "Cô/Dì";
-    }
-
-    // Case D: Cousins
-    if (p1Level === p2Level) {
-        if (p1Level === 2) return "Anh/Chị/Em họ";
-        return `Anh/Chị/Em họ đời thứ ${p1Level - 1}`;
-    }
-    
-    // Case E: More distant relationships (cousins once/twice removed)
-    if (p1Level > p2Level) { // person1 is in a younger generation
-        return "Cháu họ";
-    } else { // p1 is in an older generation
-        return person1.gender === Gender.Male ? "Chú/Bác họ" : "Cô/Dì họ";
-    }
-
-  }, [getPerson]);
-
-
-  return { people, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList: Object.values(people) as Person[] };
+  return { people, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList, replaceData, storageError };
 };

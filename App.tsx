@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useFamilyTree } from './hooks/useFamilyTree';
 import { Person } from './types';
 import MemberFormModal from './components/MemberFormModal';
@@ -20,11 +20,12 @@ import TimelineView from './components/TimelineView';
 import ChartBarIcon from './components/icons/ChartBarIcon';
 import DashboardView from './components/DashboardView';
 import DownloadIcon from './components/icons/DownloadIcon';
-import { exportToGedcom } from './utils/gedcomExporter';
+import { exportToGedcom, importFromGedcom } from './utils/gedcom';
+import { createBackup, downloadFile, parseBackup } from './utils/backup';
 import ReactFlowFamilyTree from './components/ReactFlowFamilyTree';
 
 const App: React.FC = () => {
-  const { people, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList } = useFamilyTree();
+  const { people, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList, replaceData, storageError } = useFamilyTree();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -35,7 +36,6 @@ const App: React.FC = () => {
   const [defaultParentIds, setDefaultParentIds] = useState<{ fatherId?: string; motherId?: string } | undefined>(undefined);
   
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Person[]>([]);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   const [viewMode, setViewMode] = useState<'tree' | 'list' | 'events' | 'timeline' | 'dashboard'>('tree');
@@ -47,6 +47,10 @@ const App: React.FC = () => {
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const [isDataMenuOpen, setIsDataMenuOpen] = useState(false);
+  const dataMenuRef = useRef<HTMLDivElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const importKindRef = useRef<'json' | 'gedcom'>('json');
   
   // State for "Find Relationship" feature
   const [isLinkingMode, setIsLinkingMode] = useState(false);
@@ -67,10 +71,10 @@ const App: React.FC = () => {
       .replace(/[\u0300-\u036f]/g, '');
   };
 
-  useEffect(() => {
+  // Derived with useMemo rather than effect + setState, which re-rendered App in an endless loop.
+  const searchResults = useMemo<Person[]>(() => {
     if (searchQuery.trim() === '') {
-      setSearchResults([]);
-      return;
+      return [];
     }
 
     const normalizedQuery = normalizeString(searchQuery);
@@ -109,7 +113,7 @@ const App: React.FC = () => {
       .filter((result) => result.score > 0)
       .sort((a, b) => b.score - a.score);
 
-    setSearchResults(scoredResults.map((result) => result.person));
+    return scoredResults.map((result) => result.person);
   }, [searchQuery, peopleList]);
 
 
@@ -121,12 +125,15 @@ const App: React.FC = () => {
         if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
             setIsSettingsOpen(false);
         }
+        if (dataMenuRef.current && !dataMenuRef.current.contains(event.target as Node)) {
+            setIsDataMenuOpen(false);
+        }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => {
         document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [searchContainerRef, settingsRef]);
+  }, []);
 
   const handleCloseModals = useCallback(() => {
     setIsFormOpen(false);
@@ -219,23 +226,51 @@ const App: React.FC = () => {
     setLinkingState({ person1: null, person2: null });
   }, []);
   
+  const today = () => new Date().toISOString().slice(0, 10);
+
   const handleExportGedcom = useCallback(() => {
-    try {
-        const gedcomContent = exportToGedcom(people);
-        const blob = new Blob([gedcomContent], { type: 'text/plain;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'gia_pha_export.ged';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-    } catch (error) {
-        console.error("Error exporting to GEDCOM:", error);
-        alert("Đã xảy ra lỗi khi xuất file. Vui lòng kiểm tra console để biết thêm chi tiết.");
-    }
+    setIsDataMenuOpen(false);
+    downloadFile(exportToGedcom(people), `gia_pha_${today()}.ged`, 'text/plain;charset=utf-8');
   }, [people]);
+
+  const handleBackup = useCallback(() => {
+    setIsDataMenuOpen(false);
+    downloadFile(createBackup({ people, rootId }), `gia_pha_sao_luu_${today()}.json`, 'application/json;charset=utf-8');
+  }, [people, rootId]);
+
+  const handleChooseImport = useCallback((kind: 'json' | 'gedcom') => {
+    setIsDataMenuOpen(false);
+    importKindRef.current = kind;
+    if (importInputRef.current) {
+      importInputRef.current.accept = kind === 'json' ? '.json,application/json' : '.ged,.gedcom,text/plain';
+      importInputRef.current.value = '';
+      importInputRef.current.click();
+    }
+  }, []);
+
+  const handleImportFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const kind = importKindRef.current;
+      const result = kind === 'json' ? { ...parseBackup(content), warnings: [] as string[] } : importFromGedcom(content);
+      const count = Object.keys(result.people).length;
+      if (count === 0) throw new Error('Tệp không có thành viên nào.');
+      const message = `Nhập ${count} thành viên từ "${file.name}".\n\n`
+        + `Toàn bộ dữ liệu hiện tại (${peopleList.length} thành viên) sẽ bị thay thế. Nên sao lưu trước khi tiếp tục.\n\nTiếp tục?`;
+      if (!window.confirm(message)) return;
+      replaceData({ people: result.people, rootId: result.rootId });
+      handleCloseModals();
+      setViewMode('tree');
+      if (result.warnings.length > 0) {
+        alert(`Đã nhập với ${result.warnings.length} cảnh báo:\n${result.warnings.slice(0, 10).join('\n')}`);
+      }
+    } catch (error) {
+      console.error('Import failed:', error);
+      alert(`Không thể nhập tệp: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [peopleList.length, replaceData, handleCloseModals]);
 
   const branchFounders = getBranchFounders();
   const isCustomRoot = displayRootId && displayRootId !== rootId && !branchFounders.some(f => f.id === displayRootId);
@@ -244,7 +279,7 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-gray-100 text-gray-800 font-sans">
-      <div className="bg-white shadow-sm sticky top-0 z-30">
+      <div className="bg-white shadow-xs sticky top-0 z-30">
         <div className="max-w-full mx-auto p-4 flex flex-col md:flex-row justify-between items-center gap-4">
           <div className="relative w-full md:max-w-md" ref={searchContainerRef}>
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -255,7 +290,7 @@ const App: React.FC = () => {
               placeholder="Tìm kiếm thành viên..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="block w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-blue-400 focus:ring focus:ring-blue-300 focus:ring-opacity-50 transition duration-150 ease-in-out"
+              className="block w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg bg-white focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50 transition duration-150 ease-in-out"
             />
             {searchQuery && (
               <div className="absolute mt-1 w-full rounded-md bg-white shadow-lg z-10 max-h-60 overflow-auto">
@@ -271,9 +306,9 @@ const App: React.FC = () => {
                         className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 cursor-pointer flex items-center"
                       >
                         {person.photoUrl ? (
-                          <img src={person.photoUrl} alt={person.name} className="w-8 h-8 rounded-full object-cover mr-3 flex-shrink-0" />
+                          <img src={person.photoUrl} alt={person.name} className="w-8 h-8 rounded-full object-cover mr-3 shrink-0" />
                         ) : (
-                          <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center mr-3 flex-shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center mr-3 shrink-0">
                               <UserIcon className="w-5 h-5 text-gray-500" />
                           </div>
                         )}
@@ -308,14 +343,14 @@ const App: React.FC = () => {
                       <SettingsIcon className="w-5 h-5" />
                   </button>
                   {isSettingsOpen && (
-                      <div className="absolute right-0 mt-2 w-56 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-30">
+                      <div className="absolute right-0 mt-2 w-56 rounded-md shadow-lg bg-white ring-1 ring-black/5 z-30">
                       <div className="py-2 px-2" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
                           <label className="flex items-center px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-md cursor-pointer">
-                              <input type="checkbox" className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" checked={displayOptions.showSpouses} onChange={() => handleDisplayOptionChange('showSpouses')} />
+                              <input type="checkbox" className="h-4 w-4 text-blue-600 border-gray-300 rounded-sm focus:ring-blue-500" checked={displayOptions.showSpouses} onChange={() => handleDisplayOptionChange('showSpouses')} />
                               <span className="ml-3">Hiển thị Vợ/Chồng</span>
                           </label>
                            <label className="flex items-center px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-md cursor-pointer">
-                              <input type="checkbox" className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" checked={displayOptions.showAvatars} onChange={() => handleDisplayOptionChange('showAvatars')} />
+                              <input type="checkbox" className="h-4 w-4 text-blue-600 border-gray-300 rounded-sm focus:ring-blue-500" checked={displayOptions.showAvatars} onChange={() => handleDisplayOptionChange('showAvatars')} />
                               <span className="ml-3">Hiển thị Ảnh</span>
                           </label>
                       </div>
@@ -325,7 +360,7 @@ const App: React.FC = () => {
               <div className="bg-gray-200 p-1 rounded-lg flex items-center">
                   <button
                       onClick={() => setViewMode('tree')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'tree' ? 'bg-white text-blue-600 shadow-sm' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
+                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'tree' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
                       title="Chế độ Cây"
                   >
                       <UsersIcon className="w-5 h-5 inline mr-1.5" />
@@ -333,7 +368,7 @@ const App: React.FC = () => {
                   </button>
                   <button
                       onClick={() => setViewMode('list')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'list' ? 'bg-white text-blue-600 shadow-sm' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
+                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'list' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
                       title="Chế độ Danh sách"
                   >
                       <ListIcon className="w-5 h-5 inline mr-1.5" />
@@ -341,7 +376,7 @@ const App: React.FC = () => {
                   </button>
                   <button
                       onClick={() => setViewMode('events')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'events' ? 'bg-white text-blue-600 shadow-sm' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
+                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'events' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
                       title="Sự kiện sắp tới"
                   >
                       <GiftIcon className="w-5 h-5 inline mr-1.5" />
@@ -349,7 +384,7 @@ const App: React.FC = () => {
                   </button>
                    <button
                       onClick={() => setViewMode('timeline')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'timeline' ? 'bg-white text-blue-600 shadow-sm' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
+                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'timeline' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
                       title="Dòng thời gian"
                   >
                       <ClockIcon className="w-5 h-5 inline mr-1.5" />
@@ -357,7 +392,7 @@ const App: React.FC = () => {
                   </button>
                   <button
                       onClick={() => setViewMode('dashboard')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'dashboard' ? 'bg-white text-blue-600 shadow-sm' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
+                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'dashboard' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
                       title="Bảng tin"
                   >
                       <ChartBarIcon className="w-5 h-5 inline mr-1.5" />
@@ -365,13 +400,28 @@ const App: React.FC = () => {
                   </button>
               </div>
 
-              <button
-                  onClick={handleExportGedcom}
-                  className="bg-gray-200 text-gray-600 font-semibold px-4 py-3 rounded-lg hover:bg-gray-300 transition-colors flex items-center justify-center whitespace-nowrap"
-                  title="Xuất ra tệp GEDCOM"
-              >
-                  <DownloadIcon className="w-5 h-5" />
-              </button>
+              <div className="relative" ref={dataMenuRef}>
+                  <button
+                      onClick={() => setIsDataMenuOpen(prev => !prev)}
+                      className="bg-gray-200 text-gray-600 font-semibold px-4 py-3 rounded-lg hover:bg-gray-300 transition-colors flex items-center justify-center whitespace-nowrap"
+                      title="Sao lưu, khôi phục, nhập/xuất dữ liệu"
+                      aria-haspopup="menu"
+                      aria-expanded={isDataMenuOpen}
+                  >
+                      <DownloadIcon className="w-5 h-5" />
+                  </button>
+                  {isDataMenuOpen && (
+                      <div className="absolute right-0 mt-2 w-64 rounded-md shadow-lg bg-white ring-1 ring-black/5 z-30 py-2" role="menu">
+                          <p className="px-4 pt-1 pb-2 text-xs font-semibold text-gray-400 uppercase">Sao lưu</p>
+                          <button role="menuitem" onClick={handleBackup} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Tải bản sao lưu (.json)</button>
+                          <button role="menuitem" onClick={() => handleChooseImport('json')} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Khôi phục từ bản sao lưu…</button>
+                          <p className="px-4 pt-3 pb-2 text-xs font-semibold text-gray-400 uppercase border-t mt-1">GEDCOM</p>
+                          <button role="menuitem" onClick={handleExportGedcom} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Xuất tệp GEDCOM (.ged)</button>
+                          <button role="menuitem" onClick={() => handleChooseImport('gedcom')} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Nhập từ tệp GEDCOM…</button>
+                      </div>
+                  )}
+                  <input ref={importInputRef} type="file" className="hidden" onChange={handleImportFile} aria-hidden="true" tabIndex={-1} />
+              </div>
 
               <button
                   onClick={handleOpenAddForm}
@@ -393,6 +443,13 @@ const App: React.FC = () => {
             <p className="text-lg text-gray-500 mt-2">Cây gia phả của toàn bộ dòng họ</p>
           </header>
 
+          {storageError && (
+              <div className="mb-4 bg-red-50 border border-red-300 text-red-800 p-3 rounded-lg shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
+                  <p className="font-semibold">{storageError}</p>
+                  <button onClick={handleBackup} className="bg-red-600 hover:bg-red-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Tải bản sao lưu</button>
+              </div>
+          )}
+
           {isLinkingMode && (
               <div className="mb-4 bg-purple-100 border border-purple-300 text-purple-800 p-3 rounded-lg shadow-md flex justify-between items-center">
                   <p className="font-semibold">
@@ -405,11 +462,11 @@ const App: React.FC = () => {
           )}
 
           {viewMode === 'tree' && (
-            <nav className="mb-8 flex flex-wrap items-center justify-center gap-2 bg-white p-3 rounded-lg shadow-sm">
+            <nav className="mb-8 flex flex-wrap items-center justify-center gap-2 bg-white p-3 rounded-lg shadow-xs">
               <span className="font-semibold text-gray-600 mr-2">Xem cây từ:</span>
               <button
                 onClick={() => setDisplayRootId(rootId)}
-                className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${displayRootId === rootId ? 'bg-blue-600 text-white shadow' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}`}
+                className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${displayRootId === rootId ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}`}
               >
                 Toàn bộ Gia phả
               </button>
@@ -417,7 +474,7 @@ const App: React.FC = () => {
                 <button
                   key={founder.id}
                   onClick={() => setDisplayRootId(founder.id)}
-                  className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${displayRootId === founder.id ? 'bg-indigo-600 text-white shadow' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}`}
+                  className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${displayRootId === founder.id ? 'bg-indigo-600 text-white shadow-sm' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}`}
                 >
                   {founder.branch}: {founder.name}
                 </button>
@@ -425,7 +482,7 @@ const App: React.FC = () => {
               {customRootPerson && (
                  <button
                   onClick={() => setDisplayRootId(customRootPerson.id)}
-                  className="px-4 py-2 text-sm font-medium rounded-md transition-colors bg-cyan-600 text-white shadow flex items-center"
+                  className="px-4 py-2 text-sm font-medium rounded-md transition-colors bg-cyan-600 text-white shadow-sm flex items-center"
                 >
                   <SubtreeIcon className="w-4 h-4 mr-2" />
                   Cây con: {customRootPerson.name}

@@ -7,7 +7,7 @@ import PencilIcon from './icons/PencilIcon';
 import TrashIcon from './icons/TrashIcon';
 import SubtreeIcon from './icons/SubtreeIcon';
 import CornerRibbonIcon from './icons/CornerRibbonIcon';
-import { calculateAge, calculateAgeInMonths } from '../utils/calculateAge';
+import { calculateAge, calculateAgeInMonths, MAX_PLAUSIBLE_AGE } from '../utils/calculateAge';
 import MaleIcon from './icons/MaleIcon';
 import FemaleIcon from './icons/FemaleIcon';
 
@@ -31,12 +31,12 @@ const FamilyNode = memo(({ data }: { data: any }) => {
     let defaultFatherId: string | undefined;
     let defaultMotherId: string | undefined;
 
-    if (person.gender === 'Nam') {
+    if (person.gender === Gender.Male) {
         defaultFatherId = person.id;
         if (person.spouseIds?.length === 1) {
             defaultMotherId = person.spouseIds[0];
         }
-    } else if (person.gender === 'Nữ') {
+    } else if (person.gender === Gender.Female) {
         defaultMotherId = person.id;
         if (person.spouseIds?.length === 1) {
             defaultFatherId = person.spouseIds[0];
@@ -60,19 +60,22 @@ const FamilyNode = memo(({ data }: { data: any }) => {
   const nameColorClass = isDeceased ? 'text-gray-600' : 'text-gray-800';
 
   const getGenderIcon = () => {
-    const iconProps = { className: "w-3 h-3 flex-shrink-0" };
+    const iconProps = { className: "w-3 h-3 shrink-0" };
     if (person.gender === Gender.Male) {
-        return <div title="Nam"><MaleIcon className={`${iconProps.className} text-blue-500`} /></div>;
+        return <span className="inline-flex" title="Nam"><MaleIcon className={`${iconProps.className} text-blue-500`} /></span>;
     }
     if (person.gender === Gender.Female) {
-        return <div title="Nữ"><FemaleIcon className={`${iconProps.className} text-pink-500`} /></div>;
+        return <span className="inline-flex" title="Nữ"><FemaleIcon className={`${iconProps.className} text-pink-500`} /></span>;
     }
     return null;
   };
 
   return (
     <>
-      <Handle type="target" position={Position.Top} className="!bg-gray-400" />
+      <Handle id="top" type="target" position={Position.Top} isConnectable={false} className="bg-gray-400!" />
+      {/* Side handles anchor the marriage line between spouses placed next to each other. */}
+      <Handle id="left" type="target" position={Position.Left} isConnectable={false} className="opacity-0!" />
+      <Handle id="right" type="source" position={Position.Right} isConnectable={false} className="opacity-0!" />
       <div 
           className={`${containerBgClass} p-2 rounded-lg shadow-md text-center w-36 m-1 flex flex-col items-center relative group transition-all duration-200 transform ${!isLinkingActive ? 'hover:scale-105' : ''} cursor-pointer overflow-hidden`}
           onClick={() => onView(person)}
@@ -104,7 +107,7 @@ const FamilyNode = memo(({ data }: { data: any }) => {
           {age !== null && (
               <p className="font-semibold">
                   {(() => {
-                      if (!isDeceased) return `(${age} tuổi)`;
+                      if (!isDeceased) return age > MAX_PLAUSIBLE_AGE ? '(Chưa rõ ngày mất)' : `(${age} tuổi)`;
                       if (age < 1 && person.birthDate && person.deathDate) {
                           const ageInMonths = calculateAgeInMonths(person.birthDate, person.deathDate);
                           return ageInMonths > 0 ? `(Hưởng dương ${ageInMonths} tháng)` : `(Hưởng dương)`;
@@ -132,7 +135,7 @@ const FamilyNode = memo(({ data }: { data: any }) => {
           </div>
         )}
       </div>
-      <Handle type="source" position={Position.Bottom} className="!bg-gray-400" />
+      <Handle id="bottom" type="source" position={Position.Bottom} isConnectable={false} className="bg-gray-400!" />
     </>
   );
 });

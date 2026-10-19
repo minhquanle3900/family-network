@@ -4,6 +4,7 @@ import TimelineEventIcon from './TimelineEventIcon';
 import UserIcon from './icons/UserIcon';
 import SearchIcon from './icons/SearchIcon';
 import XIcon from './icons/XIcon';
+import { getWeddingDate } from '../utils/marriage';
 
 type TimelineEventType = 'Sinh' | 'Mất' | 'Cưới';
 
@@ -45,20 +46,19 @@ const generateTimelineEvents = (peopleList: Person[], getPerson: (id: string | u
       });
     }
 
-    if (person.weddingDate && person.spouseIds && person.spouseIds.length > 0) {
-      // Create a wedding event for each spouse, but only if this person has the smaller ID to avoid duplicates.
-      person.spouseIds.forEach(spouseId => {
+    // One wedding event per couple: only from the partner with the smaller id.
+    person.spouseIds?.forEach(spouseId => {
           const spouse = getPerson(spouseId);
-          if (spouse && person.id < spouse.id) {
+          const weddingDate = spouse && getWeddingDate(person, spouse);
+          if (spouse && weddingDate && person.id < spouse.id) {
                allEvents.push({
-                date: new Date(person.weddingDate!),
+                date: new Date(weddingDate),
                 type: 'Cưới',
                 people: [person, spouse],
                 description: `kết hôn với`,
               });
           }
-      });
-    }
+    });
   });
 
   return allEvents.sort((a, b) => a.date.getTime() - b.date.getTime());
@@ -80,12 +80,13 @@ const generateIndividualTimelineEvents = (
     });
   }
 
-  if (person.weddingDate && person.spouseIds) {
+  if (person.spouseIds) {
     person.spouseIds.forEach(spouseId => {
       const spouse = getPerson(spouseId);
-      if (spouse) {
+      const weddingDate = spouse && getWeddingDate(person, spouse);
+      if (spouse && weddingDate) {
         personEvents.push({
-          date: new Date(person.weddingDate!),
+          date: new Date(weddingDate),
           type: 'Cưới',
           people: [person, spouse],
           description: 'kết hôn với',
@@ -226,13 +227,13 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, getPerson, onVi
     <div className="bg-white p-4 sm:p-6 rounded-lg">
       <h1 className="text-3xl font-bold text-gray-800 mb-4 text-center">{getTitle()}</h1>
       
-      <div className="mb-8 p-3 bg-gray-50 rounded-lg flex flex-col sm:flex-row items-center justify-center gap-4 sticky top-[88px] z-20 shadow-sm">
-        <div className="bg-gray-200 p-1 rounded-lg flex items-center flex-shrink-0">
+      <div className="mb-8 p-3 bg-gray-50 rounded-lg flex flex-col sm:flex-row items-center justify-center gap-4 sticky top-[88px] z-20 shadow-xs">
+        <div className="bg-gray-200 p-1 rounded-lg flex items-center shrink-0">
             {([['all', 'Toàn Gia Tộc'], ['branch', 'Theo Chi/Phái'], ['individual', 'Cá Nhân']] as const).map(([mode, label]) => (
                 <button
                     key={mode}
                     onClick={() => handleViewModeChange(mode)}
-                    className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-colors ${viewMode === mode ? 'bg-white text-blue-600 shadow-sm' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
+                    className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-colors ${viewMode === mode ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
                 >{label}</button>
             ))}
         </div>
@@ -241,7 +242,7 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, getPerson, onVi
             <select
                 value={selectedBranch}
                 onChange={(e) => setSelectedBranch(e.target.value)}
-                className="w-full sm:w-auto h-10 border border-gray-300 rounded-lg bg-white px-3 focus:outline-none focus:border-blue-400 focus:ring focus:ring-blue-300 focus:ring-opacity-50 transition"
+                className="w-full sm:w-auto h-10 border border-gray-300 rounded-lg bg-white px-3 focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50 transition"
             >
                 <option value="all">Tất cả các chi</option>
                 {branches.map(branch => <option key={branch} value={branch}>{branch}</option>)}
@@ -267,14 +268,18 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, getPerson, onVi
                             placeholder="Tìm và chọn một người..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            className="w-full h-10 pl-10 pr-3 border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-blue-400 focus:ring focus:ring-blue-300 focus:ring-opacity-50 transition"
+                            className="w-full h-10 pl-10 pr-3 border border-gray-300 rounded-lg bg-white focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50 transition"
                         />
                          {searchQuery && (
                             <div className="absolute mt-1 w-full rounded-md bg-white shadow-lg z-10 max-h-60 overflow-auto border">
                                 <ul>
                                     {searchResults.length > 0 ? searchResults.map(p => (
                                         <li key={p.id} onClick={() => { setSelectedIndividual(p); setSearchQuery(''); }} className="px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 cursor-pointer flex items-center gap-2">
-                                            <img src={p.photoUrl} alt={p.name} className="w-7 h-7 rounded-full object-cover" />
+                                            {p.photoUrl ? (
+                                                <img src={p.photoUrl} alt={p.name} className="w-7 h-7 rounded-full object-cover" />
+                                            ) : (
+                                                <span className="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center"><UserIcon className="w-4 h-4 text-gray-500" /></span>
+                                            )}
                                             <span>{p.name}</span>
                                         </li>
                                     )) : <li className="px-3 py-2 text-sm text-gray-500">Không tìm thấy.</li>}
@@ -312,16 +317,16 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, getPerson, onVi
                 const styles = eventStyles[event.type];
 
                 return (
-                    <div key={`${event.date.toISOString()}-${event.people[0].id}`} className={`mb-8 flex items-center w-full ${isCardOnLeft ? 'justify-start' : 'justify-end'}`}>
+                    <div key={`${event.type}-${event.date.toISOString()}-${event.people.map(p => p.id).join('-')}-${event.contextText ?? ''}`} className={`mb-8 flex items-center w-full ${isCardOnLeft ? 'justify-start' : 'justify-end'}`}>
                     <div className={`w-1/2 ${isCardOnLeft ? 'pr-8' : 'pl-8'}`}>
                         <div className={`relative p-4 rounded-xl shadow-lg border cursor-pointer hover:shadow-xl transition-shadow ${styles.bg} ${styles.border}`} onClick={() => onViewPerson(event.people[0])}>
                             <div className={`absolute h-4 w-4 top-1/2 -mt-2 transform rotate-45 ${styles.bg} ${isCardOnLeft ? 'right-0 -mr-2' : 'left-0 -ml-2'}`}></div>
                             <div className="flex items-center mb-2">
                                 {event.people.map((p, idx) => (
                                 p.photoUrl ? (
-                                    <img key={p.id} src={p.photoUrl} alt={p.name} title={p.name} className={`w-10 h-10 rounded-full object-cover border-2 border-white shadow ${idx > 0 ? '-ml-3' : ''} ${p.deathDate ? 'grayscale' : ''}`} />
+                                    <img key={p.id} src={p.photoUrl} alt={p.name} title={p.name} className={`w-10 h-10 rounded-full object-cover border-2 border-white shadow-sm ${idx > 0 ? '-ml-3' : ''} ${p.deathDate ? 'grayscale' : ''}`} />
                                 ) : (
-                                    <div key={p.id} title={p.name} className={`w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center border-2 border-white shadow ${idx > 0 ? '-ml-3' : ''} ${p.deathDate ? 'grayscale' : ''}`}>
+                                    <div key={p.id} title={p.name} className={`w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center border-2 border-white shadow-sm ${idx > 0 ? '-ml-3' : ''} ${p.deathDate ? 'grayscale' : ''}`}>
                                     <UserIcon className="w-6 h-6 text-gray-500" />
                                     </div>
                                 )
