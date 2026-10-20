@@ -11,7 +11,8 @@ import LineageTree from './LineageTree';
 import { formatPhone, SOCIAL_NETWORKS, telUrl, zaloPhoneUrl } from '../utils/contact';
 import { describeLifespan } from '../utils/calculateAge';
 import { getWeddingDate } from '../utils/marriage';
-import { deathAnniversaryLabel, formatLunarDate, isoToLunar, nextDeathAnniversary } from '../utils/lunarCalendar';
+import { deathAnniversaryLabel, formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { deathLunarOf, formatDate, isDeceased, isRecordedDeceased, lifeYears, nextGioOf } from '../utils/dates';
 import { directionsUrl, formatLatLng, resolveGraveLocation } from '../utils/geo';
 import { getGenerations } from '../utils/relationshipPath';
 import { nameAnnotation, splitNameNote } from '../utils/familyRoles';
@@ -43,17 +44,13 @@ interface MemberDetailsModalProps {
   roles: Record<string, string>;
 }
 
-const formatDate = (iso?: string) => {
-  const m = iso?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
-};
 const formatLongDate = (date: Date) => date.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
-const years = (p: Person) => [p.birthDate?.slice(0, 4), p.deathDate?.slice(0, 4)].filter(Boolean).join(' – ');
+const years = (p: Person) => lifeYears(p);
 const byBirth = (a: Person, b: Person) => (a.birthDate ?? '9999').localeCompare(b.birthDate ?? '9999');
 
 /** Header colours: grey for the deceased, blue/pink by gender otherwise. */
 const coverClass = (p: Person) =>
-  p.deathDate ? 'from-slate-700 to-slate-500'
+  isDeceased(p) ? 'from-slate-700 to-slate-500'
     : p.gender === Gender.Male ? 'from-blue-600 to-indigo-500'
     : p.gender === Gender.Female ? 'from-pink-500 to-rose-400'
     : 'from-gray-600 to-gray-400';
@@ -132,17 +129,19 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
     });
   };
 
-  const deceased = !!current.deathDate;
+  const deceased = isDeceased(current);
   const lifespan = describeLifespan(current);
+  // "Đã mất" alone repeats the deceased badge; only an age is worth its own chip.
+  const age = lifespan && /\d/.test(lifespan) ? lifespan : null;
   const generation = generations.get(current.id);
   const lunarBirth = isoToLunar(current.birthDate);
-  const lunarDeath = isoToLunar(current.deathDate);
-  const nextGio = deceased ? nextDeathAnniversary(current.deathDate) : null;
+  const lunarDeath = deathLunarOf(current);
+  const nextGio = nextGioOf(current);
   const cemetery = current.burial?.placeId ? places[current.burial.placeId] : undefined;
   const grave = resolveGraveLocation(current, places);
   const worshipPlace = current.worship?.placeId ? places[current.worship.placeId] : undefined;
   const caretaker = getPerson(current.worship?.caretakerId);
-  const hasMemorial = deceased || !!current.burial || !!current.worship;
+  const hasMemorial = isRecordedDeceased(current) || !!current.burial || !!current.worship;
   const relationTarget = relationTargetId ? people[relationTargetId] : undefined;
 
   const addChild = () => {
@@ -152,14 +151,14 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
   };
 
   // Life milestones for the overview timeline.
-  const milestones: { date: string; text: string; tone: string }[] = [];
-  if (current.birthDate) milestones.push({ date: current.birthDate, text: 'Chào đời', tone: 'bg-cyan-500' });
+  const milestones: { date: string; approx?: boolean; text: string; tone: string }[] = [];
+  if (current.birthDate) milestones.push({ date: current.birthDate, approx: current.birthDateApprox, text: 'Chào đời', tone: 'bg-cyan-500' });
   family.spouses.forEach((s) => {
     const d = getWeddingDate(current, s);
     if (d) milestones.push({ date: d, text: `Kết hôn với ${s.name}`, tone: 'bg-rose-500' });
   });
   family.children.forEach((c) => { if (c.birthDate) milestones.push({ date: c.birthDate, text: `${c.gender === Gender.Female ? 'Con gái' : c.gender === Gender.Male ? 'Con trai' : 'Con'} ${c.name} chào đời`, tone: 'bg-emerald-500' }); });
-  if (current.deathDate) milestones.push({ date: current.deathDate, text: 'Qua đời', tone: 'bg-slate-600' });
+  if (current.deathDate) milestones.push({ date: current.deathDate, approx: current.deathDateApprox, text: 'Qua đời', tone: 'bg-slate-600' });
   if (current.burial?.reburialDate) milestones.push({ date: current.burial.reburialDate, text: 'Cải táng', tone: 'bg-amber-500' });
   milestones.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -210,7 +209,7 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
               <div className="flex flex-wrap gap-1.5 mt-2 text-xs font-semibold">
                 {current.branch && <span className="px-2 py-0.5 rounded-full bg-white/20">{current.branch}</span>}
                 {generation && <span className="px-2 py-0.5 rounded-full bg-white/20">Đời thứ {generation}</span>}
-                {lifespan && <span className="px-2 py-0.5 rounded-full bg-white/20">{lifespan}</span>}
+                {age && <span className="px-2 py-0.5 rounded-full bg-white/20">{age}</span>}
                 {deceased && <span className="px-2 py-0.5 rounded-full bg-black/25">Đã mất</span>}
               </div>
             </div>
@@ -248,9 +247,13 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
           {tab === 'overview' && (
             <>
               <div className="grid grid-cols-2 gap-2">
-                <Fact label="Ngày sinh" value={formatDate(current.birthDate)} hint={lunarBirth && `Âm lịch: ${formatLunarDate(lunarBirth)}`} />
-                <Fact label="Ngày mất" value={formatDate(current.deathDate)} hint={lunarDeath && `Âm lịch: ${formatLunarDate(lunarDeath)}`} />
-                <Fact label={deceased ? 'Hưởng thọ' : 'Tuổi'} value={lifespan} />
+                <Fact label="Ngày sinh" value={formatDate(current.birthDate, current.birthDateApprox)} hint={lunarBirth && `Âm lịch: ${formatLunarDate(lunarBirth)}`} />
+                <Fact
+                  label="Ngày mất"
+                  value={current.deathDate ? formatDate(current.deathDate, current.deathDateApprox) : isRecordedDeceased(current) ? 'Không rõ ngày' : undefined}
+                  hint={lunarDeath && (current.deathDate && lunarDeath.year !== undefined ? `Âm lịch: ${formatLunarDate(lunarDeath)}` : `Giỗ ngày ${formatLunarDate(lunarDeath, false)} âm lịch`)}
+                />
+                <Fact label={deceased ? 'Hưởng thọ' : 'Tuổi'} value={age} />
                 <Fact
                   label="Giỗ sắp tới"
                   value={nextGio && formatLongDate(nextGio.date)}
@@ -276,7 +279,7 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                     {milestones.map((m, i) => (
                       <li key={i} className="pl-4 relative">
                         <span className={`absolute -left-[7px] top-1.5 w-3 h-3 rounded-full ring-2 ring-white ${m.tone}`} />
-                        <p className="text-xs text-gray-500">{formatDate(m.date)}</p>
+                        <p className="text-xs text-gray-500">{formatDate(m.date, m.approx)}</p>
                         <p className="text-sm text-gray-800">{m.text}</p>
                       </li>
                     ))}
@@ -471,7 +474,7 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                   </div>
                 ) : (
                   <button onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
-                    {current.deathDate ? 'Có thể ghi quê quán hoặc nơi ở cũ — bấm để thêm' : 'Chưa có địa chỉ nhà — bấm để thêm'}
+                    {deceased ? 'Có thể ghi quê quán hoặc nơi ở cũ — bấm để thêm' : 'Chưa có địa chỉ nhà — bấm để thêm'}
                   </button>
                 )}
               </Section>

@@ -34,10 +34,32 @@ const syncSpouses = (people: People, id: string, previousSpouseIds: string[]): v
   }
 };
 
+/**
+ * Oldest known ancestor above `id`, following the father first (the line a gia phả is kept
+ * along), then an adoptive father, then the mothers.
+ */
+export const topAncestor = (people: People, id: string): string => {
+  const seen = new Set([id]);
+  for (let current = id; ;) {
+    const p = people[current];
+    const up = [p?.fatherId, p?.adoptiveFatherId, p?.motherId, p?.adoptiveMotherId].find((x): x is string => !!x && !!people[x] && !seen.has(x));
+    if (!up) return current;
+    seen.add(up);
+    current = up;
+  }
+};
+
+/** The founder stays at the top: when parents are added above the root, the root moves up to them. */
+const withFounderOnTop = (data: FamilyTreeData): FamilyTreeData => {
+  if (!data.rootId || !data.people[data.rootId]) return data;
+  const top = topAncestor(data.people, data.rootId);
+  return top === data.rootId ? data : { ...data, rootId: top };
+};
+
 export const addPerson = (data: FamilyTreeData, id: string, personData: Omit<Person, 'id'>): FamilyTreeData => {
   const people = { ...data.people, [id]: { ...personData, id } };
   syncSpouses(people, id, []);
-  return { ...data, people, rootId: data.rootId ?? id };
+  return withFounderOnTop({ ...data, people, rootId: data.rootId ?? id });
 };
 
 export const updatePerson = (data: FamilyTreeData, id: string, changes: Partial<Person>): FamilyTreeData => {
@@ -45,7 +67,7 @@ export const updatePerson = (data: FamilyTreeData, id: string, changes: Partial<
   if (!previous) return data;
   const people = { ...data.people, [id]: { ...previous, ...changes, id } };
   syncSpouses(people, id, previous.spouseIds || []);
-  return { ...data, people };
+  return withFounderOnTop({ ...data, people });
 };
 
 /** Removes a person and every reference to them. */

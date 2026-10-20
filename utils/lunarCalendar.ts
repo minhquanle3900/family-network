@@ -122,9 +122,11 @@ const getLeapMonthOffset = (a11: number, tz: number): number => {
 export const solarToLunar = ({ day, month, year }: SolarDate): LunarDate => {
   const tz = timeZoneForYear(year);
   const dayNumber = jdFromDate(day, month, year);
-  const k = Math.floor((dayNumber - 2415021.076998695) / 29.530588853);
-  let monthStart = getNewMoonDay(k + 1, tz);
-  if (monthStart > dayNumber) monthStart = getNewMoonDay(k, tz);
+  // k from the mean lunation can be one too high when the true new moon runs late, which left
+  // dates such as 1939-04-19 on "day 0": step back until the month has started.
+  let k = Math.floor((dayNumber - 2415021.076998695) / 29.530588853) + 1;
+  let monthStart = getNewMoonDay(k, tz);
+  while (monthStart > dayNumber) monthStart = getNewMoonDay(--k, tz);
 
   let a11 = getLunarMonth11(year, tz);
   let b11 = a11;
@@ -195,10 +197,10 @@ export const parseIsoDate = (value?: string): SolarDate | null => {
   return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
 };
 
-export const formatLunarDate = (lunar: LunarDate, withYear = true): string => {
+export const formatLunarDate = (lunar: Pick<LunarDate, 'day' | 'month' | 'isLeapMonth'> & { year?: number }, withYear = true): string => {
   const monthLabel = `${lunar.month}${lunar.isLeapMonth ? ' (nhuận)' : ''}`;
   const base = `${lunar.day}/${monthLabel}`;
-  return withYear ? `${base} năm ${canChiYear(lunar.year)}` : base;
+  return withYear && lunar.year !== undefined ? `${base} năm ${canChiYear(lunar.year)}` : base;
 };
 
 /** Lunar date of an ISO solar date string, or null when the string is not a full date. */
@@ -226,25 +228,44 @@ export const lunarAnniversaryInYear = (lunar: LunarDate, lunarYear: number): Dat
   return null;
 };
 
+export interface Anniversary<Years extends number | null = number | null> {
+  date: Date;
+  /** Lunar years since the death (1 = giỗ đầu); null when the year of death is unknown. */
+  years: Years;
+  lunar: LunarDate;
+}
+
 /**
- * Next death anniversary (giỗ) on or after `from`, following the lunar calendar.
- * `years` counts lunar years since the death (1 = giỗ đầu).
+ * Next anniversary of a lunar day and month on or after `from`. When the lunar year of death is
+ * known, only later years count (the first anniversary is a year after the death).
  */
-export const nextDeathAnniversary = (deathDate: string | undefined, from: Date = new Date()): { date: Date; years: number; lunar: LunarDate } | null => {
-  const lunarDeath = isoToLunar(deathDate);
-  if (!lunarDeath) return null;
+export const nextLunarAnniversary = (
+  lunarDay: { day: number; month: number },
+  deathLunarYear: number | null,
+  from: Date = new Date(),
+): Anniversary | null => {
   const today = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const currentLunarYear = solarToLunar({ day: today.getDate(), month: today.getMonth() + 1, year: today.getFullYear() }).year;
   for (const lunarYear of [currentLunarYear, currentLunarYear + 1, currentLunarYear + 2]) {
-    if (lunarYear <= lunarDeath.year) continue;
-    const date = lunarAnniversaryInYear(lunarDeath, lunarYear);
+    if (deathLunarYear !== null && lunarYear <= deathLunarYear) continue;
+    const date = lunarAnniversaryInYear({ ...lunarDay, year: lunarYear, isLeapMonth: false }, lunarYear);
     if (date && date >= today) {
-      return { date, years: lunarYear - lunarDeath.year, lunar: { ...lunarDeath, year: lunarYear, isLeapMonth: false } };
+      return { date, years: deathLunarYear === null ? null : lunarYear - deathLunarYear, lunar: { ...lunarDay, year: lunarYear, isLeapMonth: false } };
     }
   }
   return null;
 };
 
+/**
+ * Next death anniversary (giỗ) on or after `from`, following the lunar calendar.
+ * `years` counts lunar years since the death (1 = giỗ đầu).
+ */
+export const nextDeathAnniversary = (deathDate: string | undefined, from: Date = new Date()): Anniversary<number> | null => {
+  const lunarDeath = isoToLunar(deathDate);
+  if (!lunarDeath) return null;
+  return nextLunarAnniversary(lunarDeath, lunarDeath.year, from) as Anniversary<number> | null;
+};
+
 /** Customary name of a death anniversary: giỗ đầu, giỗ hết (đại tường), then "Giỗ N năm". */
-export const deathAnniversaryLabel = (years: number): string =>
-  years === 1 ? 'Giỗ đầu' : years === 2 ? 'Giỗ hết (đại tường)' : `Giỗ ${years} năm`;
+export const deathAnniversaryLabel = (years: number | null): string =>
+  years === null ? 'Ngày giỗ' : years === 1 ? 'Giỗ đầu' : years === 2 ? 'Giỗ hết (đại tường)' : `Giỗ ${years} năm`;

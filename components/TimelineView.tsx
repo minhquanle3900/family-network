@@ -2,7 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Gender, People, Person } from '../types';
 import { getWeddingDate } from '../utils/marriage';
 import { describeLifespan, calculateAge } from '../utils/calculateAge';
-import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { formatLunarDate } from '../utils/lunarCalendar';
+import { dateParts, deathLunarOf, isDateValue } from '../utils/dates';
 import { splitNameNote } from '../utils/familyRoles';
 import PersonAvatar from './PersonAvatar';
 import PersonPicker from './relationship/PersonPicker';
@@ -12,8 +13,10 @@ type Scope = 'all' | 'branch' | 'individual';
 
 interface TimelineEvent {
   key: string;
-  /** 'YYYY-MM-DD' */
+  /** 'YYYY-MM-DD', or 'YYYY-MM' / 'YYYY' when only part of the date is known. */
   date: string;
+  /** The date is an estimate. */
+  approx?: boolean;
   kind: EventKind;
   people: Person[];
   /** Main sentence, e.g. "chào đời", "kết hôn với". */
@@ -47,39 +50,45 @@ const HISTORY: { date: string; text: string }[] = [
 ];
 
 const shortName = (p: Person) => splitNameNote(p.name).main;
-const formatDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-const isFullDate = (iso?: string): iso is string => !!iso && /^\d{4}-\d{2}-\d{2}$/.test(iso);
+/** Day and month under the year: "15/03", "tháng 03" or nothing when only the year is known. */
+const formatDay = (iso: string, approx?: boolean) => {
+  const parts = dateParts(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const text = parts?.day ? `${pad(parts.day)}/${pad(parts.month!)}` : parts?.month ? `tháng ${pad(parts.month)}` : '';
+  return approx ? `khoảng${text ? ` ${text}` : ''}` : text;
+};
+const hasDate = (iso?: string): iso is string => isDateValue(iso);
 const ageAt = (p: Person, iso: string) => (p.birthDate ? calculateAge(p.birthDate, iso) : null);
 
 /** Every dated life event in the family, oldest first. */
 const buildEvents = (peopleList: Person[], people: People): TimelineEvent[] => {
   const events: TimelineEvent[] = [];
   peopleList.forEach((p) => {
-    if (isFullDate(p.birthDate)) {
+    if (hasDate(p.birthDate)) {
       const parents = [p.fatherId, p.motherId].map((id) => id && people[id]).filter((x): x is Person => !!x);
       events.push({
-        key: `b-${p.id}`, date: p.birthDate, kind: 'birth', people: [p], verb: 'chào đời',
+        key: `b-${p.id}`, date: p.birthDate, approx: p.birthDateApprox, kind: 'birth', people: [p], verb: 'chào đời',
         detail: parents.length > 0 ? `${p.gender === Gender.Female ? 'Con gái' : p.gender === Gender.Male ? 'Con trai' : 'Con'} của ${parents.map(shortName).join(' và ')}` : undefined,
       });
     }
     p.spouseIds?.forEach((sid) => {
       const spouse = people[sid];
       const date = spouse && getWeddingDate(p, spouse);
-      if (!spouse || !isFullDate(date) || p.id > sid) return;
+      if (!spouse || !hasDate(date) || p.id > sid) return;
       const ages = [ageAt(p, date), ageAt(spouse, date)];
       events.push({
         key: `w-${p.id}-${sid}`, date, kind: 'wedding', people: [p, spouse], verb: 'kết hôn với',
         detail: ages.every((a) => a !== null) ? `Lúc ${ages[0]} và ${ages[1]} tuổi` : undefined,
       });
     });
-    if (isFullDate(p.deathDate)) {
-      const lunar = isoToLunar(p.deathDate);
+    if (hasDate(p.deathDate)) {
+      const lunar = deathLunarOf(p);
       events.push({
-        key: `d-${p.id}`, date: p.deathDate, kind: 'death', people: [p], verb: 'qua đời',
+        key: `d-${p.id}`, date: p.deathDate, approx: p.deathDateApprox, kind: 'death', people: [p], verb: 'qua đời',
         detail: [describeLifespan(p), lunar && `ngày ${formatLunarDate(lunar)} âm lịch`].filter(Boolean).join(' · '),
       });
     }
-    if (isFullDate(p.burial?.reburialDate)) {
+    if (hasDate(p.burial?.reburialDate)) {
       events.push({ key: `r-${p.id}`, date: p.burial!.reburialDate!, kind: 'reburial', people: [p], verb: 'được cải táng', detail: p.burial?.plot });
     }
   });
@@ -255,7 +264,7 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, people, onViewP
                       <li key={e.key} className="relative grid grid-cols-[96px_1fr] gap-x-6 py-2">
                         <div className="text-right">
                           <p className="text-base font-bold text-gray-800 tabular-nums leading-tight">{e.date.slice(0, 4)}</p>
-                          <p className="text-xs text-gray-400 tabular-nums">{formatDay(e.date)}</p>
+                          <p className="text-xs text-gray-400 tabular-nums">{formatDay(e.date, e.approx)}</p>
                         </div>
                         <span className={`absolute left-[102px] top-4 w-3 h-3 rounded-full ring-4 ring-white z-[1] ${style.dot}`} aria-hidden="true" />
                         {e.kind === 'history' ? (

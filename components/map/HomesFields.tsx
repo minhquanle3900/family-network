@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { HomeAddress, HomeKind, People, Person } from '../../types';
 import LazyLocationPicker from './LazyLocationPicker';
+import { newId } from '../../utils/id';
 
 interface HomesFieldsProps {
   homes: HomeAddress[];
@@ -11,7 +12,7 @@ interface HomesFieldsProps {
   people: People;
 }
 
-const newId = () => `h-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const newHomeId = () => newId('h-');
 const inputStyle = 'block w-full border border-gray-300 rounded-md p-2 text-sm bg-white focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50';
 
 /** "Địa chỉ nhà" section of the member form: any number of addresses, each with optional map position and phone. */
@@ -22,7 +23,7 @@ const HomesFields: React.FC<HomesFieldsProps> = ({ homes, onChange, personId, sp
   const emit = (next: HomeAddress[]) => onChange(next.length > 0 ? next : undefined);
   const update = (id: string, patch: Partial<HomeAddress>) => emit(homes.map((h) => (h.id === id ? { ...h, ...patch } : h)));
   const add = (home?: Partial<HomeAddress>) =>
-    emit([...homes, { id: newId(), kind: HomeKind.Residence, address: '', primary: homes.length === 0, ...home }]);
+    emit([...homes, { id: newHomeId(), kind: HomeKind.Residence, address: '', primary: homes.length === 0, ...home }]);
   const remove = (id: string) => {
     const rest = homes.filter((h) => h.id !== id);
     // Keep exactly one primary address.
@@ -73,7 +74,7 @@ const HomesFields: React.FC<HomesFieldsProps> = ({ homes, onChange, personId, sp
           <button
             key={s.id}
             type="button"
-            onClick={() => emit([...homes, ...s.homes!.map((h, i) => ({ ...h, id: newId(), primary: homes.length === 0 && i === 0 }))])}
+            onClick={() => emit([...homes, ...s.homes!.map((h, i) => ({ ...h, id: newHomeId(), primary: homes.length === 0 && i === 0 }))])}
             className="px-3 py-1.5 rounded-md border border-gray-200 text-sm text-gray-600 hover:bg-gray-50"
           >
             Dùng địa chỉ của {s.name}

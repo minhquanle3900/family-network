@@ -4,6 +4,7 @@ import { applySampleBurials, SampleBurialResult } from '../utils/sampleBurials';
 import { findRelationship as findKinship } from '../utils/relationship';
 import { createSampleData } from '../utils/sampleData';
 import * as ops from '../utils/treeOps';
+import { newId } from '../utils/id';
 import {
   getBrowserStorage, LoadResult, loadStoredData, readLastBackup, recordBackup, requestPersistentStorage,
   saveStoredData, shouldRemindBackup, snoozeBackupReminder, STORAGE_KEY,
@@ -81,8 +82,8 @@ export const useFamilyTree = () => {
 
   const addPerson = useCallback((personData: Omit<Person, 'id'>) => {
     // Generate the id outside the updater so StrictMode's double invocation yields the same person.
-    const newId = new Date().getTime().toString();
-    setData(prev => ops.addPerson(prev, newId, personData));
+    const id = newId();
+    setData(prev => ops.addPerson(prev, id, personData));
   }, []);
 
   const updatePerson = useCallback((id: string, personData: Partial<Person>) => {
@@ -108,7 +109,7 @@ export const useFamilyTree = () => {
   }, []);
 
   const addPlace = useCallback((placeData: Omit<Place, 'id'>): string => {
-    const id = `p-${Date.now().toString(36)}`;
+    const id = newId('p-');
     setData(prev => ops.addPlace(prev, id, placeData));
     return id;
   }, []);

@@ -202,13 +202,21 @@ const throughOwnSpouse = (p1: Person, spouse: Person, rel: BloodRelationship, p2
 };
 
 /** person1 is a blood relative of person2's spouse. */
-const throughOtherSpouse = (p1: Person, spouse: Person, rel: BloodRelationship): string => {
+const throughOtherSpouse = (people: People, p1: Person, p2: Person, spouse: Person, rel: BloodRelationship): string => {
   const side = isFemale(spouse) ? 'vợ' : 'chồng';
   switch (rel.kind) {
     case 'parent':
       return `${byGender(p1, 'Bố', 'Mẹ', 'Bố/Mẹ')} ${side}`;
     case 'child':
       return `Con riêng của ${side}`;
+    case 'nephew': {
+      // A nephew calls his uncle's wife Thím/Mợ/Bác gái, his aunt's husband Dượng, and the
+      // spouse of a grand-uncle or grand-aunt Ông/Bà.
+      const reverse = findBloodRelationship(people, spouse.id, p1.id);
+      if (reverse?.kind !== 'uncle') return `Cháu bên ${side}`;
+      const address = reverse.uncleTerm ? throughOwnSpouse(p2, spouse, reverse, p1) : byGender(p2, 'Ông', 'Bà', 'Ông/Bà');
+      return `Cháu (gọi bằng ${address.toLowerCase()})`;
+    }
     case 'sibling': {
       const older = isOlder(p1, spouse);
       const term = older === null ? 'Anh/Chị/Em' : older ? byGender(p1, 'Anh', 'Chị', 'Anh/Chị') : 'Em';
@@ -244,7 +252,7 @@ export const findRelationship = (people: People, id1: string, id2: string): stri
 
   for (const spouse of spousesOf(people, p2)) {
     const rel = findBloodRelationship(people, id1, spouse.id);
-    if (rel) return throughOtherSpouse(p1, spouse, rel);
+    if (rel) return throughOtherSpouse(people, p1, p2, spouse, rel);
   }
 
   // Both married into the family: spouses of siblings, or parents of a married couple.

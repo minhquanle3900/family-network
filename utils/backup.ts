@@ -32,6 +32,10 @@ export const validatePeople = (people: unknown): string[] => {
       problems.push(`Thành viên "${key}": thông tin mộ phần không hợp lệ.`);
     }
     if (p.worship !== undefined && typeof p.worship !== 'object') problems.push(`Thành viên "${key}": thông tin thờ tự không hợp lệ.`);
+    const lunar = p.deathLunar;
+    if (lunar !== undefined && !(lunar && Number.isInteger(lunar.day) && lunar.day >= 1 && lunar.day <= 30 && Number.isInteger(lunar.month) && lunar.month >= 1 && lunar.month <= 12)) {
+      problems.push(`Thành viên "${key}": ngày giỗ âm lịch không hợp lệ.`);
+    }
     if (p.homes !== undefined && !(Array.isArray(p.homes) && p.homes.every((h) => h && typeof h.address === 'string' && (h.location === undefined || isValidLatLng(h.location))))) {
       problems.push(`Thành viên "${key}": địa chỉ nhà không hợp lệ.`);
     }

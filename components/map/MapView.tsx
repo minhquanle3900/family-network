@@ -7,7 +7,8 @@ import {
   directionsUrl, formatLatLng, isValidLatLng, MAX_ROUTE_STOPS, multiStopDirectionsUrl, orderByNearest, resolveGraveLocation, ResolvedLocation, viewOnMapUrl,
 } from '../../utils/geo';
 import { formatPhone, telUrl, zaloPhoneUrl } from '../../utils/contact';
-import { deathAnniversaryLabel, formatLunarDate, isoToLunar, nextDeathAnniversary } from '../../utils/lunarCalendar';
+import { deathAnniversaryLabel, formatLunarDate } from '../../utils/lunarCalendar';
+import { dateYear, deathLunarOf, isRecordedDeceased, lifeYears, nextGioOf } from '../../utils/dates';
 import {
   BASE_MAPS, BaseMapKey, DEFAULT_BASE_MAP, MARKER_COLORS, MAX_MAP_ZOOM, MIN_MAP_ZOOM, markerIcon, VIETNAM_BOUNDS, VIETNAM_VIEW,
 } from './mapIcons';
@@ -56,7 +57,7 @@ interface RouteStop {
 }
 
 const normalize = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const years = (p: Person) => [p.birthDate?.slice(0, 4) ?? '?', p.deathDate?.slice(0, 4) ?? '?'].join(' – ');
+const years = (p: Person) => lifeYears(p) || '? – ?';
 const toTuple = (p: LatLng): [number, number] => [p.lat, p.lng];
 
 /** Fits the map to all markers once, on first render. */
@@ -190,18 +191,18 @@ const MapView: React.FC<MapViewProps> = ({
   // Everyone who has died or has burial details.
   const graves = useMemo<GraveEntry[]>(() =>
     peopleList
-      .filter((p) => p.deathDate || p.burial)
+      .filter((p) => isRecordedDeceased(p) || p.burial)
       .map((person) => ({ person, resolved: resolveGraveLocation(person, places) }))
       .sort((a, b) => (a.person.deathDate ?? '').localeCompare(b.person.deathDate ?? '')),
   [peopleList, places]);
 
   // Next lunar death anniversary of everyone buried, for the "giỗ sắp tới" filter and badges.
   const upcomingGio = useMemo(() => {
-    const soon = new Map<string, { date: Date; years: number; days: number }>();
+    const soon = new Map<string, { date: Date; years: number | null; days: number }>();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     graves.forEach(({ person }) => {
-      const gio = nextDeathAnniversary(person.deathDate, today);
+      const gio = nextGioOf(person, today);
       if (!gio) return;
       const days = Math.round((gio.date.getTime() - today.getTime()) / 86400000);
       if (days <= GIO_SOON_DAYS) soon.set(person.id, { date: gio.date, years: gio.years, days });
@@ -451,7 +452,7 @@ const MapView: React.FC<MapViewProps> = ({
   };
 
   const lunarDeath = (p: Person) => {
-    const lunar = isoToLunar(p.deathDate);
+    const lunar = deathLunarOf(p);
     return lunar ? formatLunarDate(lunar, false) : null;
   };
 
@@ -705,7 +706,7 @@ const MapView: React.FC<MapViewProps> = ({
                   offset={LABEL_OFFSETS[labelledGraves.get(person.id) ?? 'right']}
                   className="grave-label"
                 >
-                  {person.name}{person.deathDate && <span className="grave-label-year"> · {person.deathDate.slice(0, 4)}</span>}
+                  {person.name}{dateYear(person.deathDate) && <span className="grave-label-year"> · {dateYear(person.deathDate)}</span>}
                 </Tooltip>
                 <Popup minWidth={220}>
                   <div className="space-y-1 text-sm">

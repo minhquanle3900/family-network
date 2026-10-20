@@ -1,6 +1,7 @@
 import { BurialInfo, FamilyTreeData, GraveType, HomeAddress, HomeKind, LatLng, People, Person, PlaceKind, Places, WorshipInfo } from '../types';
 import { isValidLatLng } from './geo';
 import { getGenerations } from './relationshipPath';
+import { isDeceased, isRecordedDeceased } from './dates';
 
 /** Sample burial ground and places of worship. Coordinates are illustrative, not a real cemetery. */
 export const SAMPLE_PLACES: Places = {
@@ -28,7 +29,7 @@ export const SAMPLE_PLACES: Places = {
     kind: PlaceKind.Worship,
     address: 'Xóm Đình, thôn Đông, xã mẫu',
     location: { lat: 20.58642, lng: 105.92431 },
-    caretakerId: '200',
+    caretakerId: '2000',
   },
 };
 
@@ -44,12 +45,12 @@ const SAMPLE_RECORDS: Record<string, { name: string; burial: BurialInfo; worship
   '2': { name: 'Cụ Bà Tổ', burial: grave(20.58359, 105.92201, 'Khu A, cạnh mộ tổ'), worship: { placeId: MAIN_HALL_ID, caretakerId: '1000' } },
   '10': { name: 'Ông Trưởng Chi 1', burial: grave(20.58347, 105.92188, 'Khu B, hàng 1, mộ số 1'), worship: { placeId: MAIN_HALL_ID, caretakerId: '1000' } },
   '11': { name: 'Bà Trưởng Chi 1', burial: grave(20.58346, 105.92192, 'Khu B, hàng 1, mộ số 2'), worship: { placeId: MAIN_HALL_ID, caretakerId: '1000' } },
-  '20': { name: 'Ông Trưởng Chi 2', burial: grave(20.58340, 105.92215, 'Khu C, hàng 1, mộ số 1'), worship: { placeId: 'p-nha-tho-chi-2', caretakerId: '200' } },
+  '20': { name: 'Ông Trưởng Chi 2', burial: grave(20.58340, 105.92215, 'Khu C, hàng 1, mộ số 1'), worship: { placeId: 'p-nha-tho-chi-2', caretakerId: '2000' } },
   // No grave coordinates on purpose: shown at the cemetery's position (dashed pin).
-  '21': { name: 'Bà Cả (Chi 2)', burial: { placeId: CEMETERY_ID, plot: 'Khu C (chưa xác định vị trí)', graveType: GraveType.Earth }, worship: { placeId: 'p-nha-tho-chi-2', caretakerId: '200' } },
-  '22': { name: 'Bà Hai (Chi 2)', burial: { ...grave(20.58339, 105.92220, 'Khu C, hàng 1, mộ số 2', GraveType.Reburied), reburialDate: '1973-03-15' }, worship: { placeId: 'p-nha-tho-chi-2', caretakerId: '200' } },
-  '30': { name: 'Ông Út Chi 3', burial: { location: { lat: 20.59115, lng: 105.93020 }, graveType: GraveType.Built, notes: 'Mộ riêng ở vườn nhà Chi 3.' }, worship: { placeId: MAIN_HALL_ID, caretakerId: '300' } },
-  '31': { name: 'Bà Út Chi 3', burial: { location: { lat: 20.59117, lng: 105.93025 }, graveType: GraveType.Built, notes: 'Cạnh mộ Ông Út, vườn nhà Chi 3.' }, worship: { placeId: MAIN_HALL_ID, caretakerId: '300' } },
+  '21': { name: 'Bà Cả (Chi 2)', burial: { placeId: CEMETERY_ID, plot: 'Khu C (chưa xác định vị trí)', graveType: GraveType.Earth }, worship: { placeId: 'p-nha-tho-chi-2', caretakerId: '2000' } },
+  '22': { name: 'Bà Hai (Chi 2)', burial: { ...grave(20.58339, 105.92220, 'Khu C, hàng 1, mộ số 2', GraveType.Reburied), reburialDate: '1973-03-15' }, worship: { placeId: 'p-nha-tho-chi-2', caretakerId: '2000' } },
+  '30': { name: 'Ông Út Chi 3', burial: { location: { lat: 20.59115, lng: 105.93020 }, graveType: GraveType.Built, notes: 'Mộ riêng ở vườn nhà Chi 3.' }, worship: { placeId: MAIN_HALL_ID, caretakerId: '302' } },
+  '31': { name: 'Bà Út Chi 3', burial: { location: { lat: 20.59117, lng: 105.93025 }, graveType: GraveType.Built, notes: 'Cạnh mộ Ông Út, vườn nhà Chi 3.' }, worship: { placeId: MAIN_HALL_ID, caretakerId: '302' } },
 };
 
 /** Illustrative homes for living members of the sample family (fictional addresses, no phone numbers). */
@@ -100,7 +101,7 @@ export const applySampleBurials = (data: FamilyTreeData): SampleBurialResult => 
 
   // Skip anyone already placed, exactly or through a cemetery that has coordinates.
   const needsGrave = (p: Person) => {
-    if (!p.deathDate || isValidLatLng(p.burial?.location)) return false;
+    if (!isRecordedDeceased(p) || isValidLatLng(p.burial?.location)) return false;
     const cemetery = p.burial?.placeId ? data.places[p.burial.placeId] : undefined;
     return !isValidLatLng(cemetery?.location) || p.burial?.placeId === CEMETERY_ID;
   };
@@ -154,7 +155,7 @@ export const applySampleBurials = (data: FamilyTreeData): SampleBurialResult => 
   let homesAdded = 0;
   Object.entries(SAMPLE_HOMES).forEach(([id, sample]) => {
     const person = people[id];
-    if (!person || person.name !== sample.name || person.deathDate || (person.homes?.length ?? 0) > 0) return;
+    if (!person || person.name !== sample.name || isDeceased(person) || (person.homes?.length ?? 0) > 0) return;
     people[id] = { ...person, homes: sample.homes };
     homesAdded += sample.homes.length;
   });

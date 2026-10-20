@@ -2,30 +2,44 @@ import { People, Person, Gender, GraveType, Places, PlaceKind, LatLng } from '..
 import { getWeddingDate } from './marriage';
 import { isValidLatLng, resolveGraveLocation } from './geo';
 import { pickRootId } from './relationshipPath';
+import { dateParts, isDateValue } from './dates';
 
 /**
  * GEDCOM 5.5.1 export and import. Exported files round-trip: person ids, adoption (PEDI),
- * per-marriage wedding dates, branch (_BRANCH), photo URL (OBJE/FILE) and burial place with
- * coordinates (BURI/PLAC/MAP) are preserved. Places of worship have no GEDCOM equivalent.
+ * per-marriage wedding dates, partial and approximate dates ("MAR 1950", "ABT 1850"), deaths
+ * without a date (DEAT Y) and the lunar giỗ day (_LUNAR), branch (_BRANCH), photo URL
+ * (OBJE/FILE) and burial place with coordinates (BURI/PLAC/MAP). Places of worship have no
+ * GEDCOM equivalent.
  */
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const MAX_LINE_VALUE = 200;
 
-/** 'YYYY-MM-DD' → '1 JAN 2024' (no Date object, so no timezone shifts). */
-const formatDateForGedcom = (dateStr?: string): string => {
-  const match = dateStr?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return '';
-  return `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}`;
+/** '2024-01-05' → '5 JAN 2024', '2024-01' → 'JAN 2024', '2024' → '2024'; `approx` adds ABT. */
+const formatDateForGedcom = (dateStr?: string, approx = false): string => {
+  const parts = dateParts(dateStr);
+  if (!parts) return '';
+  const text = [parts.day, parts.month && MONTHS[parts.month - 1], parts.year].filter(Boolean).join(' ');
+  return approx ? `ABT ${text}` : text;
 };
 
-/** '1 JAN 2024' → '2024-01-01'; partial or qualified dates (ABT 1850, JAN 1900) return null. */
-const parseGedcomDate = (value?: string): string | null => {
-  const match = value?.trim().toUpperCase().match(/^(\d{1,2})\s+([A-Z]{3})\s+(\d{4})$/);
-  if (!match) return null;
-  const month = MONTHS.indexOf(match[2]) + 1;
+/**
+ * '5 JAN 2024' → '2024-01-05', 'JAN 2024' → '2024-01', '2024' → '2024'. Estimates (ABT, EST,
+ * CAL) and bounds (BEF, AFT) keep their date marked approximate; ranges and other calendars
+ * return null.
+ */
+const parseGedcomDate = (raw?: string): { value: string; approx: boolean } | null => {
+  let text = raw?.trim().toUpperCase();
+  if (!text) return null;
+  const qualified = text.match(/^(ABT|EST|CAL|BEF|AFT)\.?\s+(.*)$/);
+  if (qualified) text = qualified[2];
+  const match = text.match(/^(?:(\d{1,2})\s+)?(?:([A-Z]{3})\s+)?(\d{4})$/);
+  if (!match || (match[1] && !match[2])) return null;
+  const pad = (n: string | number) => String(n).padStart(2, '0');
+  const month = match[2] ? MONTHS.indexOf(match[2]) + 1 : undefined;
   if (month === 0) return null;
-  return `${match[3]}-${String(month).padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+  const value = month === undefined ? match[3] : match[1] ? `${match[3]}-${pad(month)}-${pad(match[1])}` : `${match[3]}-${pad(month)}`;
+  return isDateValue(value) ? { value, approx: !!qualified } : null;
 };
 
 const individualXref = (id: string) => `@I${id}@`;
@@ -121,8 +135,11 @@ export const exportToGedcom = (people: People, places: Places = {}): string => {
     out.push(`0 ${individualXref(person.id)} INDI`);
     out.push(`1 NAME ${person.name.replace(/\//g, '')} //`);
     out.push(`1 SEX ${person.gender === Gender.Male ? 'M' : person.gender === Gender.Female ? 'F' : 'U'}`);
-    if (person.birthDate) out.push('1 BIRT', `2 DATE ${formatDateForGedcom(person.birthDate)}`);
-    if (person.deathDate) out.push('1 DEAT', `2 DATE ${formatDateForGedcom(person.deathDate)}`);
+    if (person.birthDate) out.push('1 BIRT', `2 DATE ${formatDateForGedcom(person.birthDate, person.birthDateApprox)}`);
+    if (person.deathDate) out.push('1 DEAT', `2 DATE ${formatDateForGedcom(person.deathDate, person.deathDateApprox)}`);
+    // "1 DEAT Y" is GEDCOM's way to say someone died on an unknown date.
+    else if (person.deceased || person.deathLunar) out.push('1 DEAT Y');
+    if (person.deathLunar) out.push(`2 _LUNAR ${person.deathLunar.day}/${person.deathLunar.month}`);
     if (person.burial) {
       const place = person.burial.placeId ? places[person.burial.placeId] : undefined;
       // Only the grave's own coordinates: a cemetery's position would come back as an exact grave.
@@ -219,20 +236,31 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
     const sex = child(record, 'SEX')?.value.trim().toUpperCase();
     const notes: string[] = children(record, 'NOTE').map(fullText).filter(Boolean);
 
-    const eventDate = (tag: string, label: string): string | undefined => {
+    const eventDate = (tag: string, label: string): { value: string; approx: boolean } | undefined => {
       const raw = child(child(record, tag) ?? { tag: '', value: '', children: [] }, 'DATE')?.value;
       if (!raw) return undefined;
       const parsed = parseGedcomDate(raw);
       if (!parsed) notes.push(`${label} (theo GEDCOM): ${raw}`);
       return parsed ?? undefined;
     };
+    const birth = eventDate('BIRT', 'Ngày sinh');
+    const death = eventDate('DEAT', 'Ngày mất');
+    const deat = child(record, 'DEAT');
+    const lunarMatch = deat && child(deat, '_LUNAR')?.value.match(/^(\d{1,2})\/(\d{1,2})$/);
+    const deathLunar = lunarMatch && Number(lunarMatch[1]) >= 1 && Number(lunarMatch[1]) <= 30 && Number(lunarMatch[2]) >= 1 && Number(lunarMatch[2]) <= 12
+      ? { day: Number(lunarMatch[1]), month: Number(lunarMatch[2]) } : undefined;
 
     people[id] = {
       id,
       name,
       gender: sex === 'M' ? Gender.Male : sex === 'F' ? Gender.Female : Gender.Other,
-      birthDate: eventDate('BIRT', 'Ngày sinh'),
-      deathDate: eventDate('DEAT', 'Ngày mất'),
+      birthDate: birth?.value,
+      birthDateApprox: birth?.approx || undefined,
+      deathDate: death?.value,
+      deathDateApprox: death?.approx || undefined,
+      // A DEAT record without a usable date still says the person has died.
+      deceased: deat && !death ? true : undefined,
+      deathLunar,
       branch: child(record, '_BRANCH')?.value || undefined,
       photoUrl: child(child(record, 'OBJE') ?? { tag: '', value: '', children: [] }, 'FILE')?.value || undefined,
       bio: notes.length > 0 ? notes.join('\n') : undefined,
@@ -267,7 +295,7 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
         location: isValidLatLng(location) ? location : undefined,
         plot: plotLine?.slice(PLOT_PREFIX.length) || undefined,
         graveType,
-        reburialDate: parseGedcomDate(child(buri, 'DATE')?.value) ?? undefined,
+        reburialDate: parseGedcomDate(child(buri, 'DATE')?.value)?.value,
         notes: otherNotes.length > 0 ? otherNotes.join('\n') : undefined,
       };
     }
@@ -286,8 +314,8 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
     const wife = idFor.get(child(family, 'WIFE')?.value.trim() ?? '');
     if (husb && wife) {
       const weddingRaw = child(child(family, 'MARR') ?? { tag: '', value: '', children: [] }, 'DATE')?.value;
-      const weddingDate = parseGedcomDate(weddingRaw);
-      if (weddingRaw && !weddingDate) warnings.push(`Bỏ qua ngày cưới không đầy đủ "${weddingRaw}" (${people[husb].name} – ${people[wife].name}).`);
+      const weddingDate = parseGedcomDate(weddingRaw)?.value;
+      if (weddingRaw && !weddingDate) warnings.push(`Bỏ qua ngày cưới không đọc được "${weddingRaw}" (${people[husb].name} – ${people[wife].name}).`);
       [[husb, wife], [wife, husb]].forEach(([a, b]) => {
         const person = people[a];
         person.spouseIds = [...new Set([...(person.spouseIds ?? []), b])];

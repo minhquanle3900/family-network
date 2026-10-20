@@ -2,6 +2,7 @@ import React from 'react';
 import { Gender, People, Person } from '../types';
 import PersonAvatar from './PersonAvatar';
 import { splitNameNote } from '../utils/familyRoles';
+import { isDeceased, lifeYears } from '../utils/dates';
 
 interface LineageTreeProps {
   person: Person;
@@ -15,7 +16,7 @@ interface LineageTreeProps {
 const MAX_UP = 4;
 const MAX_DOWN = 4;
 
-const years = (p: Person) => [p.birthDate?.slice(0, 4), p.deathDate?.slice(0, 4)].filter(Boolean).join(' – ');
+const years = (p: Person) => lifeYears(p);
 const byBirth = (a: Person, b: Person) => (a.birthDate ?? '9999').localeCompare(b.birthDate ?? '9999');
 /**
  * Caption of the ancestor in pedigree slot `slot` of `level` generations up: the slot's bits
@@ -40,7 +41,7 @@ const MiniCard: React.FC<{ p: Person; onSelect: (p: Person) => void; caption?: s
     <PersonAvatar person={p} size="sm" />
     <span className="min-w-0">
       {caption && <span className="block text-[10px] font-semibold uppercase tracking-wide text-gray-400">{caption}</span>}
-      <span className={`block text-sm font-semibold truncate ${p.deathDate ? 'text-gray-600' : 'text-gray-900'}`}>{splitNameNote(p.name).main}</span>
+      <span className={`block text-sm font-semibold truncate ${isDeceased(p) ? 'text-gray-600' : 'text-gray-900'}`}>{splitNameNote(p.name).main}</span>
       {years(p) && <span className="block text-[11px] text-gray-500 tabular-nums">{years(p)}</span>}
     </span>
   </button>

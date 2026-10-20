@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Person, Place, PlaceKind } from '../../types';
 import Modal, { Button } from '../ui/Modal';
 import LazyLocationPicker from './LazyLocationPicker';
+import { isDeceased } from '../../utils/dates';
 
 interface PlaceFormModalProps {
   isOpen: boolean;
@@ -47,7 +48,7 @@ const PlaceFormModal: React.FC<PlaceFormModalProps> = ({ isOpen, place, defaultK
   };
 
   const inputStyle = 'mt-1 block w-full border border-gray-300 rounded-lg p-2 bg-white text-sm focus:outline-hidden focus:border-blue-500 focus:ring-3 focus:ring-blue-300/40';
-  const living = peopleList.filter((p) => !p.deathDate);
+  const living = peopleList.filter((p) => !isDeceased(p));
 
   // Modal renders in a portal: this dialog can be opened from inside the member form, and <form>s must not nest.
   return (

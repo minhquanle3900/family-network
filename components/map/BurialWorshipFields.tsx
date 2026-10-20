@@ -4,6 +4,8 @@ import LazyLocationPicker from './LazyLocationPicker';
 import { resizeImageToDataUrl } from '../../utils/image';
 import { useDialogs } from '../ui/DialogProvider';
 import PlaceFormModal from './PlaceFormModal';
+import DateInput from '../DateInput';
+import { isDeceased } from '../../utils/dates';
 
 interface BurialWorshipFieldsProps {
   burial?: BurialInfo;
@@ -67,10 +69,7 @@ const BurialWorshipFields: React.FC<BurialWorshipFieldsProps> = ({
             </select>
           </div>
         </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Ngày cải táng (nếu có)</label>
-          <input type="date" value={burial.reburialDate ?? ''} onChange={(e) => setBurial('reburialDate', e.target.value)} className={inputStyle} />
-        </div>
+        <DateInput label="Ngày cải táng (nếu có)" value={burial.reburialDate} onChange={(date) => setBurial('reburialDate', date)} />
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Tọa độ ngôi mộ</label>
           <LazyLocationPicker value={burial.location} onChange={(location) => setBurial('location', location)} fallbackCenter={cemetery?.location} />
@@ -124,7 +123,7 @@ const BurialWorshipFields: React.FC<BurialWorshipFieldsProps> = ({
           <label className="block text-sm font-medium text-gray-700">Người giữ hương hỏa</label>
           <select value={worship.caretakerId ?? ''} onChange={(e) => setWorship('caretakerId', e.target.value || undefined)} className={inputStyle}>
             <option value="">Chưa chọn</option>
-            {peopleList.filter((p) => !p.deathDate).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {peopleList.filter((p) => !isDeceased(p)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
         <div>

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Gender, Person, Places } from '../types';
 import { calculateAge, describeLifespan } from '../utils/calculateAge';
+import { dateYear, isDeceased } from '../utils/dates';
 import { getWeddingDate } from '../utils/marriage';
 import { resolveGraveLocation } from '../utils/geo';
 import { splitNameNote } from '../utils/familyRoles';
@@ -92,9 +93,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
   const { bind, node: tooltip } = useTooltip();
 
   const stats = useMemo(() => {
-    const living = peopleList.filter((p) => !p.deathDate);
-    const deceased = peopleList.filter((p) => p.deathDate);
-    const lifespans = deceased.map((p) => ({ p, age: calculateAge(p.birthDate, p.deathDate) })).filter((x): x is { p: Person; age: number } => x.age !== null);
+    const living = peopleList.filter((p) => !isDeceased(p));
+    const deceased = peopleList.filter((p) => isDeceased(p));
+    // Only deaths with a date give an age; "đã mất" without one would count up to today.
+    const lifespans = deceased.filter((p) => p.deathDate).map((p) => ({ p, age: calculateAge(p.birthDate, p.deathDate) })).filter((x): x is { p: Person; age: number } => x.age !== null);
     const avgLifespan = lifespans.length ? Math.round(lifespans.reduce((s, x) => s + x.age, 0) / lifespans.length) : null;
 
     // Members per generation, split living / deceased.
@@ -103,7 +105,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
       const g = generations.get(p.id);
       if (!g) return;
       const row = genRows.get(g) ?? { living: 0, deceased: 0 };
-      if (p.deathDate) row.deceased++; else row.living++;
+      if (isDeceased(p)) row.deceased++; else row.living++;
       genRows.set(g, row);
     });
     const byGeneration = [...genRows.entries()].sort(([a], [b]) => a - b);
@@ -113,7 +115,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
     const byBranch = [...branchCounts.entries()].sort((a, b) => b[1] - a[1]);
 
     const births = new Map<number, number>();
-    peopleList.forEach((p) => { const y = Number(p.birthDate?.slice(0, 4)); if (y) births.set(Math.floor(y / 10) * 10, (births.get(Math.floor(y / 10) * 10) ?? 0) + 1); });
+    peopleList.forEach((p) => { const y = dateYear(p.birthDate); if (y) births.set(Math.floor(y / 10) * 10, (births.get(Math.floor(y / 10) * 10) ?? 0) + 1); });
     const decades = births.size ? (() => { const keys = [...births.keys()]; const out: [number, number][] = []; for (let d = Math.min(...keys); d <= Math.max(...keys); d += 10) out.push([d, births.get(d) ?? 0]); return out; })() : [];
 
     const BANDS: [string, number, number][] = [['Dưới 40', 0, 39], ['40–59', 40, 59], ['60–69', 60, 69], ['70–79', 70, 79], ['80–89', 80, 89], ['Từ 90', 90, 200]];
@@ -129,6 +131,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
       const s = getPerson(sid);
       const w = s && getWeddingDate(p, s);
       if (!s || !w || p.id > sid) return;
+      if ([p, s].some((x) => isDeceased(x) && !x.deathDate)) return; // the marriage's end is unknown
       const end = [p.deathDate, s.deathDate].filter(Boolean).sort()[0];
       const yearsTogether = calculateAge(w, end);
       if (yearsTogether !== null) couples.push({ a: p, b: s, years: yearsTogether });

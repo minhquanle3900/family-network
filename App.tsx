@@ -26,6 +26,7 @@ import { getGenerations } from './utils/relationshipPath';
 import { computeFamilyRoles } from './utils/familyRoles';
 import MapIcon from './components/icons/MapIcon';
 import WelcomeScreen from './components/WelcomeScreen';
+import { lifeYears } from './utils/dates';
 
 // Leaflet is loaded only when the map view is opened.
 const MapView = lazy(() => import('./components/map/MapView'));
@@ -450,7 +451,7 @@ const App: React.FC = () => {
                           <PersonAvatar person={person} size="sm" />
                           <span className="min-w-0">
                             <span className="block font-semibold text-gray-900 truncate">{person.name}</span>
-                            <span className="block text-xs text-gray-500">{[person.birthDate?.slice(0, 4), person.deathDate?.slice(0, 4)].filter(Boolean).join(' – ')}{person.branch && ` · ${person.branch}`}</span>
+                            <span className="block text-xs text-gray-500">{lifeYears(person)}{person.branch && ` · ${person.branch}`}</span>
                           </span>
                         </button>
                       </li>

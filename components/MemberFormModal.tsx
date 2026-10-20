@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Person, Gender, People, Place, Places } from '../types';
 import BurialWorshipFields from './map/BurialWorshipFields';
 import HomesFields from './map/HomesFields';
@@ -8,6 +8,8 @@ import XIcon from './icons/XIcon';
 import Modal, { Button } from './ui/Modal';
 import { getWeddingDate } from '../utils/marriage';
 import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { isDefinitelyBefore, isFullDate, isRecordedDeceased } from '../utils/dates';
+import DateInput from './DateInput';
 import { resizeImageToDataUrl } from '../utils/image';
 
 interface MemberFormModalProps {
@@ -41,9 +43,20 @@ const getDescendantIds = (people: People, id: string): Set<string> => {
 const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSubmit, initialData, people, defaultParentIds, places, onAddPlace }) => {
   const [formData, setFormData] = useState<Partial<Person>>({});
   const [errors, setErrors] = useState<string[]>([]);
+  /** Date fields whose text is not a valid date yet. */
+  const [invalidDates, setInvalidDates] = useState<ReadonlySet<string>>(new Set());
+  const setDateValidity = useCallback((field: string, valid: boolean) => {
+    setInvalidDates((prev) => {
+      if (prev.has(field) === !valid) return prev;
+      const next = new Set(prev);
+      if (valid) next.delete(field); else next.add(field);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     setErrors([]);
+    setInvalidDates(new Set());
     if (initialData) {
       // Move any legacy single wedding date into the per-marriage map so it is edited per spouse.
       const weddingDates: Record<string, string> = {};
@@ -121,8 +134,12 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
   const validate = (): string[] => {
     const problems: string[] = [];
     if (!formData.name?.trim()) problems.push('Vui lòng nhập tên.');
-    if (formData.birthDate && formData.deathDate && formData.deathDate < formData.birthDate) {
+    if (invalidDates.size > 0) problems.push('Có ngày chưa đúng dạng — ví dụ 15/3/1950, 3/1950 hoặc 1950.');
+    if (isDefinitelyBefore(formData.deathDate, formData.birthDate)) {
       problems.push('Ngày mất không thể trước ngày sinh.');
+    }
+    if (formData.deathLunar && !(formData.deathLunar.day && formData.deathLunar.month)) {
+      problems.push('Ngày giỗ âm lịch cần cả ngày và tháng.');
     }
     const parentChecks: [string | undefined, string][] = [
       [formData.fatherId, 'Cha (ruột)'], [formData.motherId, 'Mẹ (ruột)'],
@@ -130,12 +147,12 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
     ];
     parentChecks.forEach(([parentId, label]) => {
       const parent = parentId ? people[parentId] : undefined;
-      if (parent?.birthDate && formData.birthDate && parent.birthDate >= formData.birthDate) {
+      if (parent && (parent.birthDate === formData.birthDate && isFullDate(parent.birthDate) || isDefinitelyBefore(formData.birthDate, parent.birthDate))) {
         problems.push(`${label} (${parent.name}) phải sinh trước người con.`);
       }
     });
     Object.entries(formData.weddingDates || {}).forEach(([spouseId, date]) => {
-      if (formData.birthDate && date < formData.birthDate) {
+      if (isDefinitelyBefore(date, formData.birthDate)) {
         problems.push(`Ngày cưới với ${people[spouseId]?.name ?? 'vợ/chồng'} không thể trước ngày sinh.`);
       }
     });
@@ -157,6 +174,11 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
       name: formData.name!.trim(),
       homes: homes?.length ? homes : undefined,
       contact: cleanContact(formData.contact),
+      // A full death date gives the giỗ itself, and any death date makes the "đã mất" flag redundant.
+      deathLunar: isFullDate(formData.deathDate) ? undefined : formData.deathLunar,
+      deceased: formData.deathDate ? undefined : formData.deceased || undefined,
+      birthDateApprox: formData.birthDate ? formData.birthDateApprox || undefined : undefined,
+      deathDateApprox: formData.deathDate ? formData.deathDateApprox || undefined : undefined,
     } as Omit<Person, 'id'> | (Partial<Person> & { id: string }));
   };
 
@@ -166,13 +188,18 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
   const females = parentOptions(Gender.Female);
   const potentialSpouses = peopleList.filter(p => p.id !== initialData?.id && !spouseIds.includes(p.id));
   const lunarDeath = isoToLunar(formData.deathDate);
+  const deceased = isRecordedDeceased(formData);
+  const setDeathLunar = (part: 'day' | 'month', value: string) => setFormData(prev => {
+    const next = { day: prev.deathLunar?.day ?? 0, month: prev.deathLunar?.month ?? 0, [part]: Number(value) };
+    return { ...prev, deathLunar: next.day || next.month ? next : undefined };
+  });
 
   const inputStyle = "mt-1 block w-full border border-gray-300 rounded-lg p-2 bg-white text-sm focus:outline-hidden focus:border-blue-500 focus:ring-3 focus:ring-blue-300/40 transition";
 
   const sections = [
     { id: 'basic', label: 'Cơ bản' },
     { id: 'family', label: 'Gia đình' },
-    ...(!formData.deathDate || formData.contact || formData.homes?.length ? [{ id: 'contact', label: 'Liên hệ & nhà ở' }] : []),
+    ...(!deceased || formData.contact || formData.homes?.length ? [{ id: 'contact', label: 'Liên hệ & nhà ở' }] : []),
     { id: 'memorial', label: 'Mộ phần & thờ tự' },
   ];
   const scrollTo = (id: string) => document.getElementById(`member-form-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -257,16 +284,52 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <DateInput
+                label="Ngày sinh"
+                value={formData.birthDate}
+                onChange={(birthDate) => setFormData(prev => ({ ...prev, birthDate }))}
+                onValidityChange={(valid) => setDateValidity('birthDate', valid)}
+                approx={formData.birthDateApprox}
+                onApproxChange={(birthDateApprox) => setFormData(prev => ({ ...prev, birthDateApprox }))}
+                hint="Không rõ ngày thì ghi tháng/năm hoặc chỉ năm"
+              />
               <div>
-                <label className="block text-sm font-medium text-gray-700">Ngày sinh</label>
-                <input type="date" name="birthDate" value={formData.birthDate || ''} onChange={handleChange} className={inputStyle}/>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Ngày mất</label>
-                <input type="date" name="deathDate" value={formData.deathDate || ''} onChange={handleChange} className={inputStyle}/>
-                {lunarDeath && <p className="mt-1 text-xs text-gray-500">Âm lịch: {formatLunarDate(lunarDeath)} (ngày giỗ)</p>}
+                <DateInput
+                  label="Ngày mất"
+                  value={formData.deathDate}
+                  onChange={(deathDate) => setFormData(prev => ({ ...prev, deathDate }))}
+                  onValidityChange={(valid) => setDateValidity('deathDate', valid)}
+                  approx={formData.deathDateApprox}
+                  onApproxChange={(deathDateApprox) => setFormData(prev => ({ ...prev, deathDateApprox }))}
+                  hint={lunarDeath ? `Âm lịch: ${formatLunarDate(lunarDeath)} (ngày giỗ)` : undefined}
+                />
+                {!formData.deathDate && (
+                  <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
+                    <input type="checkbox" checked={!!formData.deceased} onChange={(e) => setFormData(prev => ({ ...prev, deceased: e.target.checked || undefined }))} />
+                    Đã mất, không rõ ngày
+                  </label>
+                )}
               </div>
             </div>
+            {(formData.deceased || (formData.deathDate && !isFullDate(formData.deathDate)) || formData.deathLunar) && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-3">
+                <p className="text-sm font-medium text-amber-900">Ngày giỗ (âm lịch)</p>
+                <p className="text-xs text-amber-800/80">Không rõ ngày mất dương lịch nhưng biết ngày giỗ thì ghi ở đây để nhắc giỗ hằng năm.</p>
+                <div className="mt-2 flex items-center gap-2 text-sm">
+                  <span>Ngày</span>
+                  <select value={formData.deathLunar?.day || ''} onChange={(e) => setDeathLunar('day', e.target.value)} className="border border-gray-300 rounded-md p-1.5 bg-white" aria-label="Ngày giỗ âm lịch">
+                    <option value="">–</option>
+                    {Array.from({ length: 30 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                  </select>
+                  <span>tháng</span>
+                  <select value={formData.deathLunar?.month || ''} onChange={(e) => setDeathLunar('month', e.target.value)} className="border border-gray-300 rounded-md p-1.5 bg-white" aria-label="Tháng giỗ âm lịch">
+                    <option value="">–</option>
+                    {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i === 0 ? 'Giêng' : i === 11 ? 'Chạp' : i + 1}</option>)}
+                  </select>
+                  <span>âm lịch</span>
+                </div>
+              </div>
+            )}
             <FormSection id="family" title="Gia đình" hint="Cha mẹ ruột, cha mẹ nuôi, vợ/chồng và ngày cưới" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -307,13 +370,15 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
                   {spouseIds.map(spouseId => (
                     <li key={spouseId} className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-md p-2">
                       <span className="flex-1 text-sm font-medium text-gray-800 truncate">{people[spouseId]?.name ?? spouseId}</span>
-                      <label className="text-xs text-gray-500" htmlFor={`wedding-${spouseId}`}>Ngày cưới</label>
-                      <input
-                        id={`wedding-${spouseId}`}
-                        type="date"
-                        value={formData.weddingDates?.[spouseId] || ''}
-                        onChange={(e) => setWeddingDate(spouseId, e.target.value)}
-                        className="border border-gray-300 rounded-md p-1 text-sm bg-white"
+                      <span className="text-xs text-gray-500 whitespace-nowrap">Ngày cưới</span>
+                      <DateInput
+                        compact
+                        label={`Ngày cưới với ${people[spouseId]?.name ?? ''}`}
+                        value={formData.weddingDates?.[spouseId]}
+                        onChange={(date) => setWeddingDate(spouseId, date ?? '')}
+                        onValidityChange={(valid) => setDateValidity(`wedding-${spouseId}`, valid)}
+                        className="w-36 shrink-0"
+                        inputClassName="p-1!"
                       />
                       <button type="button" onClick={() => removeSpouse(spouseId)} className="p-1 text-gray-500 hover:text-red-600" title="Bỏ liên kết" aria-label={`Bỏ liên kết với ${people[spouseId]?.name ?? ''}`}>
                         <XIcon className="w-4 h-4" />
@@ -333,10 +398,10 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
             </div>
             {sections.some((sec) => sec.id === 'contact') && <FormSection id="contact" title="Liên hệ & nhà ở" hint="Để họ hàng gọi điện, nhắn Zalo, ghé thăm" />}
             {/* Contact details and homes are for the living, but kept editable if already filled in. */}
-            {(!formData.deathDate || formData.contact) && (
+            {(!deceased || formData.contact) && (
               <ContactFields contact={formData.contact} onChange={(contact) => setFormData(prev => ({ ...prev, contact }))} />
             )}
-            {(!formData.deathDate || (formData.homes?.length ?? 0) > 0) && (
+            {(!deceased || (formData.homes?.length ?? 0) > 0) && (
               <HomesFields
                 homes={formData.homes ?? []}
                 onChange={(homes) => setFormData(prev => ({ ...prev, homes }))}
@@ -346,7 +411,7 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
               />
             )}
             <FormSection id="memorial" title="Mộ phần & thờ tự" />
-            {formData.deathDate || formData.burial || formData.worship ? (
+            {deceased || formData.burial || formData.worship ? (
               <BurialWorshipFields
                 burial={formData.burial}
                 worship={formData.worship}
@@ -357,7 +422,7 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
                 onAddPlace={onAddPlace}
               />
             ) : (
-              <p className="text-sm text-gray-500 bg-gray-50 rounded-md p-3">Nhập <b>ngày mất</b> để thêm thông tin mộ phần, tọa độ và nơi thờ tự.</p>
+              <p className="text-sm text-gray-500 bg-gray-50 rounded-md p-3">Nhập <b>ngày mất</b> (hoặc đánh dấu <b>đã mất</b>) để thêm thông tin mộ phần, tọa độ và nơi thờ tự.</p>
             )}
           </form>
     </Modal>

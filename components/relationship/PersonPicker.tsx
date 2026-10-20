@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Person } from '../../types';
 import PersonAvatar from '../PersonAvatar';
+import { lifeYears } from '../../utils/dates';
 
 const normalize = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
 
@@ -59,7 +60,7 @@ const PersonPicker: React.FC<PersonPickerProps> = ({ people, excludeId, placehol
                 <PersonAvatar person={p} size="sm" />
                 <span className="flex-1 min-w-0">
                   <span className="block font-medium text-gray-800 truncate">{p.name}</span>
-                  <span className="block text-xs text-gray-500">{[p.birthDate?.slice(0, 4), p.deathDate?.slice(0, 4)].filter(Boolean).join(' – ')}{p.branch && ` · ${p.branch}`}</span>
+                  <span className="block text-xs text-gray-500">{lifeYears(p)}{p.branch && ` · ${p.branch}`}</span>
                 </span>
               </button>
             </li>

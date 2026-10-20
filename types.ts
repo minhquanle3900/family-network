@@ -105,8 +105,17 @@ export interface Person {
   id: string;
   name: string;
   gender: Gender;
+  /** 'YYYY-MM-DD', or 'YYYY-MM' / 'YYYY' when only part is known (see utils/dates.ts). */
   birthDate?: string;
+  /** The birth date is an estimate ("khoảng 1850"). */
+  birthDateApprox?: boolean;
+  /** Same formats as birthDate. */
   deathDate?: string;
+  deathDateApprox?: boolean;
+  /** Known to have died although no death date is recorded. */
+  deceased?: boolean;
+  /** Lunar day and month of death (ngày giỗ), for when the solar death date is not known in full. */
+  deathLunar?: { day: number; month: number };
   /** @deprecated Single date shared by all marriages; read through getWeddingDate(). */
   weddingDate?: string;
   /** Wedding date per marriage, keyed by spouse id (kept in sync on both spouses). */

@@ -9,6 +9,7 @@ import MaleIcon from './icons/MaleIcon';
 import FemaleIcon from './icons/FemaleIcon';
 import PersonAvatar from './PersonAvatar';
 import { describeLifespan } from '../utils/calculateAge';
+import { isDeceased, lifeYears } from '../utils/dates';
 import { nameAnnotation, splitNameNote } from '../utils/familyRoles';
 
 export interface FamilyNodeData {
@@ -33,14 +34,6 @@ export interface FamilyNodeData {
   childCount?: number;
   isCollapsed: boolean;
 }
-
-/** Years only ("1880 – 1950", "1940 –"), which stays readable when the tree is zoomed out. */
-const lifeYears = (p: Person) => {
-  const born = p.birthDate?.slice(0, 4);
-  const died = p.deathDate?.slice(0, 4);
-  if (!born && !died) return null;
-  return `${born ?? '?'} – ${died ?? (p.deathDate ? '?' : '')}`.trim();
-};
 
 const ActionButton: React.FC<{ title: string; onClick: () => void; className: string; children: React.ReactNode }> = ({ title, onClick, className, children }) => (
   <button
@@ -70,9 +63,10 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
     else onAddChild(person.id, single);
   };
 
-  const deceased = !!person.deathDate;
+  const deceased = isDeceased(person);
   const lifespan = describeLifespan(person);
-  const years = lifeYears(person);
+  // Years only ("1880 – 1950"), which stays readable when the tree is zoomed out.
+  const years = lifeYears(person) || null;
   const accent = deceased
     ? 'bg-slate-400'
     : person.gender === Gender.Male ? 'bg-blue-500' : person.gender === Gender.Female ? 'bg-pink-500' : 'bg-gray-400';

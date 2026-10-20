@@ -1,5 +1,6 @@
 import React from 'react';
 import { Gender, Person } from '../types';
+import { isDeceased } from '../utils/dates';
 
 const SIZES = {
   sm: 'w-9 h-9 text-xs',
@@ -16,7 +17,7 @@ const initials = (name: string) =>
 const PersonAvatar: React.FC<{ person: Person; size?: keyof typeof SIZES; ring?: boolean; className?: string }> = ({
   person, size = 'md', ring = false, className = '',
 }) => {
-  const deceased = !!person.deathDate;
+  const deceased = isDeceased(person);
   const tint = person.gender === Gender.Male ? 'bg-blue-100 text-blue-700' : person.gender === Gender.Female ? 'bg-pink-100 text-pink-700' : 'bg-gray-100 text-gray-600';
   const base = `${SIZES[size]} rounded-full shrink-0 object-cover ${ring ? 'ring-4 ring-white shadow-md' : ''} ${deceased ? 'grayscale' : ''} ${className}`;
   return person.photoUrl ? (

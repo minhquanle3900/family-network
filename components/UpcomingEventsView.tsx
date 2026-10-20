@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Person, Places } from '../types';
 import PersonAvatar from './PersonAvatar';
 import { getWeddingDate } from '../utils/marriage';
-import { deathAnniversaryLabel, formatLunarDate, nextDeathAnniversary, parseIsoDate, solarToLunar } from '../utils/lunarCalendar';
+import { deathAnniversaryLabel, formatLunarDate, parseIsoDate, solarToLunar } from '../utils/lunarCalendar';
+import { dateYear, isDeceased, nextGioOf } from '../utils/dates';
 import { splitNameNote } from '../utils/familyRoles';
 import { formatPhone, telUrl } from '../utils/contact';
 import { directionsUrl } from '../utils/geo';
@@ -73,7 +74,7 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
   const phoneOf = (p?: Person) => p?.contact?.phones?.[0]?.number ?? p?.homes?.find((h) => h.phone)?.phone;
 
   peopleList.forEach((person) => {
-    const alive = !person.deathDate;
+    const alive = !isDeceased(person, today);
 
     if (alive && person.birthDate) {
       const next = nextYearly(person.birthDate, today);
@@ -93,14 +94,14 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
     }
 
     // Giỗ follows the lunar calendar.
-    const gio = nextDeathAnniversary(person.deathDate, today);
+    const gio = nextGioOf(person, today);
     if (gio && within(gio.date)) {
       const worshipPlace = person.worship?.placeId ? places[person.worship.placeId] : undefined;
       const keeper = getPerson(person.worship?.caretakerId);
       events.push({
         key: `g-${person.id}`, date: gio.date, type: 'Giỗ', person,
         title: deathAnniversaryLabel(gio.years),
-        details: [`Ngày ${formatLunarDate(gio.lunar, false)} âm lịch`, `Mất năm ${person.deathDate!.slice(0, 4)}`],
+        details: [`Ngày ${formatLunarDate(gio.lunar, false)} âm lịch`, ...(dateYear(person.deathDate) ? [`Mất năm ${dateYear(person.deathDate)}`] : [])],
         venue: worshipPlace ? { name: worshipPlace.name, location: worshipPlace.location } : undefined,
         contact: keeper ? { name: `${shortName(keeper)} (giữ hương hỏa)`, phone: phoneOf(keeper) } : undefined,
       });
@@ -118,7 +119,7 @@ const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined
       person.spouseIds?.forEach((sid) => {
         const spouse = getPerson(sid);
         const wedding = spouse && getWeddingDate(person, spouse);
-        if (!spouse || spouse.deathDate || person.id > spouse.id || !wedding) return;
+        if (!spouse || isDeceased(spouse, today) || person.id > spouse.id || !wedding) return;
         const next = nextYearly(wedding, today);
         if (next && within(next.date) && next.years > 0) {
           events.push({

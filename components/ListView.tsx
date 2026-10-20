@@ -4,7 +4,8 @@ import PersonAvatar from './PersonAvatar';
 import PencilIcon from './icons/PencilIcon';
 import TrashIcon from './icons/TrashIcon';
 import { describeLifespan } from '../utils/calculateAge';
-import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { formatLunarDate } from '../utils/lunarCalendar';
+import { deathLunarOf, formatDate, isDeceased, lifeYears } from '../utils/dates';
 import { nameAnnotation, splitNameNote } from '../utils/familyRoles';
 import { formatPhone, telUrl } from '../utils/contact';
 import { downloadFile } from '../utils/backup';
@@ -27,7 +28,7 @@ type GroupBy = 'none' | 'generation' | 'branch';
 type Layout = 'table' | 'cards';
 
 const fold = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
-const years = (p: Person) => [p.birthDate?.slice(0, 4) ?? '?', p.deathDate?.slice(0, 4) ?? ''].join(' – ').replace(/ – $/, '');
+const years = (p: Person) => lifeYears(p) || '?';
 const shortName = (p: Person) => splitNameNote(p.name).main;
 
 const SORTS: Record<SortKey, string> = { generation: 'Theo đời', name: 'Theo tên', birth: 'Theo năm sinh', branch: 'Theo chi' };
@@ -51,7 +52,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
     const q = fold(query.trim());
     return peopleList.filter((p) =>
       (!q || fold(p.name).includes(q) || fold(roles[p.id]).includes(q) || fold(p.bio).includes(q))
-      && (status === 'all' || (status === 'living' ? !p.deathDate : !!p.deathDate))
+      && (status === 'all' || (status === 'living' ? !isDeceased(p) : isDeceased(p)))
       && (!branch || p.branch === branch)
       && (!gender || p.gender === gender));
   }, [peopleList, query, status, branch, gender, roles]);
@@ -83,7 +84,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
     }));
   }, [sorted, groupBy, generations]);
 
-  const livingCount = filtered.filter((p) => !p.deathDate).length;
+  const livingCount = filtered.filter((p) => !isDeceased(p)).length;
   const hasFilters = query || status !== 'all' || branch || gender;
   const resetFilters = () => { setQuery(''); setStatus('all'); setBranch(''); setGender(''); };
 
@@ -92,10 +93,10 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
     const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Họ tên', 'Vai vế', 'Giới tính', 'Đời', 'Chi', 'Ngày sinh', 'Ngày mất', 'Giỗ (âm lịch)', 'Cha', 'Mẹ', 'Vợ/Chồng', 'Điện thoại', 'Địa chỉ'];
     const rows = sorted.map((p) => {
-      const lunar = isoToLunar(p.deathDate);
+      const lunar = deathLunarOf(p);
       const home = p.homes?.find((h) => h.primary) ?? p.homes?.[0];
       return [
-        p.name, roles[p.id], p.gender, generations.get(p.id), p.branch, p.birthDate, p.deathDate, lunar && formatLunarDate(lunar, false),
+        p.name, roles[p.id], p.gender, generations.get(p.id), p.branch, formatDate(p.birthDate, p.birthDateApprox), p.deathDate ? formatDate(p.deathDate, p.deathDateApprox) : isDeceased(p) ? 'đã mất' : '', lunar && formatLunarDate(lunar, false),
         getPerson(p.fatherId)?.name, getPerson(p.motherId)?.name,
         (p.spouseIds ?? []).map((id) => getPerson(id)?.name).filter(Boolean).join('; '),
         (p.contact?.phones ?? []).map((ph) => ph.number).join('; '), home?.address,
@@ -211,8 +212,8 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                   </tr>
                 )}
                 {group.people.map((p) => {
-                  const deceased = !!p.deathDate;
-                  const lunar = isoToLunar(p.deathDate);
+                  const deceased = isDeceased(p);
+                  const lunar = deathLunarOf(p);
                   const spouses = (p.spouseIds ?? []).map((id) => getPerson(id)).filter((x): x is Person => !!x);
                   const phone = p.contact?.phones?.[0]?.number ?? p.homes?.find((h) => h.phone)?.phone;
                   return (
@@ -269,8 +270,8 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
               )}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 mt-2">
                 {group.people.map((p) => {
-                  const deceased = !!p.deathDate;
-                  const lunar = isoToLunar(p.deathDate);
+                  const deceased = isDeceased(p);
+                  const lunar = deathLunarOf(p);
                   return (
                     <div key={p.id} onClick={() => onView(p)} className={`group relative rounded-xl border bg-white hover:border-blue-300 hover:shadow-md transition cursor-pointer overflow-hidden ${deceased ? 'bg-stone-50' : ''}`}>
                       <div className={`h-1 ${deceased ? 'bg-slate-400' : p.gender === Gender.Female ? 'bg-pink-500' : p.gender === Gender.Male ? 'bg-blue-500' : 'bg-gray-400'}`} />

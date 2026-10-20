@@ -17,7 +17,8 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 
 import { Person, People, Gender } from '../types';
-import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { formatLunarDate } from '../utils/lunarCalendar';
+import { deathLunarOf, isDeceased, lifeYears } from '../utils/dates';
 import { buildFamilyGraph, FamilyEdgeKind, NODE_HEIGHT, NODE_WIDTH } from '../utils/layout';
 import FamilyNode, { FamilyNodeData } from './FamilyNode';
 import PersonAvatar from './PersonAvatar';
@@ -49,7 +50,7 @@ interface ReactFlowFamilyTreeProps {
 
 /** Lunar death date (ngày giỗ) shown on a deceased person's node. */
 const lunarDeathLabel = (person: Person) => {
-  const lunar = isoToLunar(person.deathDate);
+  const lunar = deathLunarOf(person);
   return lunar ? formatLunarDate(lunar, false) : null;
 };
 
@@ -313,7 +314,7 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
           style={{ width: 150, height: 96 }}
           className="rounded-lg! shadow-md! border border-gray-200 opacity-80 hover:opacity-100 max-md:hidden!"
           maskColor="rgba(241,245,249,0.7)"
-          nodeColor={(node) => node.type !== 'familyNode' ? 'transparent' : node.data.person?.deathDate ? '#94a3b8' : node.data.person?.gender === Gender.Male ? '#3b82f6' : node.data.person?.gender === Gender.Female ? '#ec4899' : '#9ca3af'}
+          nodeColor={(node) => node.type !== 'familyNode' ? 'transparent' : node.data.person && isDeceased(node.data.person) ? '#94a3b8' : node.data.person?.gender === Gender.Male ? '#3b82f6' : node.data.person?.gender === Gender.Female ? '#ec4899' : '#9ca3af'}
         />
 
         {/* Search on the canvas: centres and pulses the person found. */}
@@ -337,7 +338,7 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
                       <PersonAvatar person={p} size="sm" />
                       <span className="min-w-0">
                         <span className="block font-medium truncate">{p.name}</span>
-                        <span className="block text-xs text-gray-500">{[p.birthDate?.slice(0, 4), p.deathDate?.slice(0, 4)].filter(Boolean).join(' – ')}</span>
+                        <span className="block text-xs text-gray-500">{lifeYears(p)}</span>
                       </span>
                     </button>
                   </li>

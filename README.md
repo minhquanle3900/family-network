@@ -14,6 +14,12 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
 - **Thành viên**: cha mẹ ruột và nuôi, nhiều vợ/chồng với ngày cưới riêng từng cuộc hôn nhân;
   ảnh đại diện dán URL hoặc tải từ máy (tự thu nhỏ còn 256px để vừa bộ nhớ trình duyệt);
   kiểm tra dữ liệu (ngày mất trước ngày sinh, cha mẹ sinh sau con, quan hệ vòng).
+  Ngày gõ kiểu Việt Nam và được phép thiếu: `15/3/1950`, `3/1950` hoặc chỉ `1950`, đánh dấu
+  *khoảng* khi chỉ ước tính. Người đã mất không rõ ngày đánh dấu *Đã mất*, và nếu chỉ biết ngày giỗ
+  thì ghi *ngày giỗ âm lịch* để vẫn được nhắc giỗ. Ai sinh quá 110 năm mà không có ngày mất được coi
+  là đã mất ("Chưa rõ ngày mất").
+- **Thủy tổ (gốc cây)** tự lùi lên khi thêm cha mẹ cho người đang là gốc, nên bắt đầu từ chính mình
+  rồi thêm dần tổ tiên vẫn ra cây đúng.
 - **Hồ sơ thành viên** (bấm vào một người): các tab *Tổng quan* (ngày sinh/mất kèm âm lịch, giỗ
   sắp tới, tiểu sử, cột mốc cuộc đời), *Gia đình* (cha mẹ, vợ/chồng, anh chị em, con, cháu — bấm để
   chuyển sang hồ sơ người đó, có nút quay lại), *Mộ phần & thờ tự*, *Xác định quan hệ*.
@@ -83,6 +89,8 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
 Chuyển đổi theo thuật toán của Hồ Ngọc Đức, múi giờ UTC+7 từ năm 1968 và UTC+8 cho các năm trước
 đó (lịch Việt Nam trước 1968 tính theo múi giờ Bắc Kinh). Giỗ của người mất vào tháng nhuận được
 tính vào tháng thường cùng số; ngày 30 rơi vào tháng thiếu thì lùi về ngày 29.
+Vì dùng UTC+7, lịch Việt Nam đôi khi lệch lịch Trung Quốc: Tết Ất Sửu là 21/1/1985 (Trung Quốc
+20/2/1985), Tết Đinh Hợi là 17/2/2007 (Trung Quốc 18/2/2007).
 
 ## Giao diện
 
@@ -119,6 +127,7 @@ Thư mục `dist/` sau khi build là trang tĩnh, triển khai được lên b�
 | `utils/relationship.ts` | Tính quan hệ và cách xưng hô |
 | `utils/lunarCalendar.ts` | Chuyển đổi âm – dương lịch, can chi |
 | `utils/marriage.ts` | Ngày cưới theo từng cuộc hôn nhân |
+| `utils/dates.ts` | Ngày đầy đủ/thiếu, tuổi, còn sống hay đã mất, ngày giỗ của một người |
 | `utils/gedcom.ts`, `utils/backup.ts` | Nhập/xuất GEDCOM (mộ phần qua `BURI/PLAC/MAP`), sao lưu/khôi phục JSON |
 | `utils/geo.ts` | Đọc tọa độ (số, độ-phút-giây, link Google Maps), vị trí mộ, link chỉ đường |
 | `components/map/` | Bản đồ (Leaflet, tải khi mở tab), chọn tọa độ, form địa điểm, phần mộ phần/thờ tự trong form |
