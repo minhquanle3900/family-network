@@ -1,0 +1,121 @@
+# Phát triển
+
+Tài liệu cho người sửa mã và triển khai ứng dụng. Mô tả tính năng cho người dùng xem
+[tinh-nang.md](tinh-nang.md).
+
+## Chạy trên máy
+
+Yêu cầu Node.js 20 trở lên.
+
+```bash
+npm install
+npm run dev        # http://127.0.0.1:3000 (chỉ máy này; thêm `-- --host` để mở cho mạng LAN)
+npm run typecheck  # TypeScript strict
+npm test           # Vitest
+npm run build      # typecheck + build ra dist/
+npm run preview    # xem bản build (có service worker)
+```
+
+Service worker chỉ đăng ký ở bản build, nên `npm run dev` không bị cache cũ làm phiền.
+
+## Cấu trúc
+
+| Đường dẫn | Nội dung |
+| --- | --- |
+| `App.tsx` | Khung trang, thanh trên cùng, chuyển trang, nhập/xuất, các thông báo |
+| `hooks/useFamilyTree.ts` | Trạng thái gia phả: nạp/lưu, thêm/sửa/xoá, hoàn tác xoá, nhắc sao lưu |
+| `components/` | Giao diện: cây (`ReactFlowFamilyTree`, `FamilyNode`), danh sách, sự kiện, dòng thời gian, thống kê, hồ sơ, form, `DateInput`, `WelcomeScreen` |
+| `components/map/` | Bản đồ (Leaflet, tải khi mở tab), chọn tọa độ, form địa điểm, mộ phần/thờ tự, nhà ở |
+| `components/ui/` | Khung hộp thoại dùng chung, xác nhận và thông báo |
+| `utils/treeOps.ts` | Thêm/sửa/xoá người và địa điểm (hàm thuần), đồng bộ vợ chồng, thủy tổ tự lùi lên |
+| `utils/storage.ts` | IndexedDB / localStorage, chuyển dữ liệu cũ, cất bản hỏng, ghi gộp, nhắc sao lưu |
+| `utils/schema.ts` | Phiên bản định dạng dữ liệu và các bước nâng cấp |
+| `utils/backup.ts` | Tệp sao lưu JSON: tạo, kiểm tra, khôi phục |
+| `utils/gedcom.ts` | Nhập/xuất GEDCOM 5.5.1 |
+| `utils/dates.ts`, `utils/calculateAge.ts` | Ngày đầy đủ/thiếu, nhập ngày, tuổi, còn sống/đã mất, ngày giỗ của một người |
+| `utils/lunarCalendar.ts` | Âm – dương lịch, can chi, ngày giỗ |
+| `utils/relationship.ts`, `utils/relationshipPath.ts` | Xưng hô, đường liên hệ, số đời, chọn thủy tổ |
+| `utils/familyRoles.ts`, `utils/marriage.ts` | Vai vế tự tính, ngày cưới từng cuộc hôn nhân |
+| `utils/layout.ts` | Dựng đồ thị cây (đơn vị vợ chồng) và xếp vị trí bằng dagre |
+| `utils/geo.ts` | Đọc tọa độ, vị trí mộ, link chỉ đường, lộ trình |
+| `utils/treeImage.ts` | Ảnh PNG toàn cây, in cây (tải khi dùng) |
+| `utils/pwa.ts`, `pwa/service-worker.js` | Đăng ký service worker, chạy offline, báo bản mới |
+| `utils/sampleData.ts`, `utils/sampleBurials.ts` | Gia phả mẫu, mộ phần và nơi thờ mẫu |
+| `tests/` | Kiểm thử Vitest cho `utils/` |
+
+## Dữ liệu
+
+`FamilyTreeData` (`types.ts`) gồm `people` (theo id), `places` (khu mộ, nơi thờ), `rootId` (thủy tổ)
+và `isSample` cho gia phả mẫu.
+
+- **Ngày** là chuỗi `YYYY-MM-DD`, hoặc `YYYY-MM` / `YYYY` khi chỉ biết một phần; cờ `birthDateApprox`
+  / `deathDateApprox` cho ngày ước tính. Luôn đọc ngày qua `utils/dates.ts` (`dateParts`,
+  `formatDate`, `isDefinitelyBefore`…), không dùng `new Date(chuỗi)`.
+- **Còn sống hay đã mất**: dùng `isDeceased(person)` — tính cả `deathDate`, cờ `deceased`, ngày giỗ
+  `deathLunar` và người sinh quá 110 năm. Không kiểm `!!person.deathDate`.
+- **Id**: `newId()` (`utils/id.ts`) — thời gian + ký tự ngẫu nhiên, đủ ngắn cho tham chiếu GEDCOM.
+
+### Phiên bản định dạng
+
+Dữ liệu lưu và tệp sao lưu mang `schemaVersion` (hiện là 3). Khi đổi cấu trúc dữ liệu:
+
+1. Tăng `SCHEMA_VERSION` trong `utils/schema.ts`.
+2. Thêm bước `MIGRATIONS[phiên bản cũ]` biến dữ liệu cũ thành mới.
+3. Thêm kiểm thử trong `tests/storage.test.ts`.
+
+Dữ liệu có `schemaVersion` lớn hơn bản app đang chạy (tab cũ sau khi triển khai bản mới) không bao giờ
+bị ghi đè: app báo lỗi và ngừng lưu.
+
+### Lưu trữ
+
+- IndexedDB, cơ sở `gia-pha`, kho `kv`, khóa `familyTreeData` (chuỗi JSON). Không có IndexedDB thì
+  dùng `localStorage` cùng khóa.
+- Dữ liệu `localStorage` của bản cũ được chép sang IndexedDB, đọc lại khớp mới xoá bản cũ.
+- Bản không đọc được được cất ở khóa `familyTreeData.unreadable-<thời điểm>`; không cất được thì
+  ngừng lưu.
+- Ngày sao lưu gần nhất và lần hoãn nhắc sao lưu nằm ở `localStorage`
+  (`familyTreeData.lastBackupAt`, `familyTreeData.backupReminderSnoozedUntil`).
+
+### GEDCOM
+
+Xuất rồi nhập lại không mất dữ liệu (có kiểm thử với toàn bộ gia phả mẫu).
+
+| Dữ liệu | Thẻ |
+| --- | --- |
+| Tên, giới tính, sinh, mất | `NAME`, `SEX`, `BIRT/DATE`, `DEAT/DATE` (`ABT 1850`, `MAR 1950`…); mất không rõ ngày `1 DEAT Y` |
+| Cha mẹ, con nuôi, vợ chồng, ngày cưới | `FAM` với `HUSB`/`WIFE`/`CHIL`, `FAMC` + `PEDI adopted`, `MARR/DATE` |
+| Vai vế, ảnh link, tiểu sử | `TITL`, `OBJE/FILE`, `NOTE` |
+| Mộ | `BURI` với `DATE` (cải táng), `PLAC` + `MAP`, `NOTE` (vị trí, loại mộ) |
+| Nhà ở | `RESI` với `TYPE`, `ADDR`, `PHON`, `PLAC/MAP`, `NOTE`, `REFN`, `_PRIM` |
+| Riêng của app | `_LUNAR` (ngày giỗ âm), `_BRANCH` (chi), `_PHOTO` (ảnh tải lên, chia `CONC`), `_WORSHIP`, `_PHON`, `_EMAIL`, `_SOCIAL`, `_CARETAKER` |
+| Khu mộ, nơi thờ | bản ghi `0 @L1@ _PLAC` với `NAME`, `TYPE`, `ADDR`, `MAP`, `_CARETAKER`, `NOTE`, `REFN`; mộ và nơi thờ trỏ tới bằng `_PLAC @L1@` |
+
+Tệp từ phần mềm khác: ngày `EST/CAL/BEF/AFT` đọc thành ngày ước tính; khoảng (`BET … AND …`) và lịch
+khác được giữ trong tiểu sử thay vì đoán; mỗi tên `PLAC` của mộ thành một khu mộ.
+
+## Kiểm thử
+
+- `npm test` chạy Vitest cho mọi hàm trong `utils/` (lịch âm 1900–2099, xưng hô, ngày tháng, GEDCOM,
+  lưu trữ và nâng cấp dữ liệu, thao tác trên cây, tọa độ, bố cục cây).
+- Giao diện chưa có kiểm thử tự động trong repo. Trước khi phát hành nên tự thử trên trình duyệt:
+  màn hình bắt đầu và gia phả mẫu; thêm người với ngày thiếu, đã mất, ngày giỗ âm; xoá rồi hoàn tác;
+  sao lưu → khôi phục; xuất → nhập GEDCOM; tải ảnh cây; điện thoại (390 px) và máy tính 1024–1366 px;
+  tắt mạng rồi tải lại bản build.
+
+## Triển khai
+
+`dist/` là trang tĩnh với đường dẫn tương đối (`base: './'`), chạy được ở gốc tên miền hoặc trong thư
+mục con, trên bất kỳ static host nào (GitHub Pages, Netlify, Cloudflare Pages…).
+
+- **GitHub Pages**: `.github/workflows/deploy.yml` chạy test, build và triển khai mỗi lần push lên
+  `main` (hoặc chạy tay). Cần bật một lần: *Settings → Pages → Source: GitHub Actions*. Địa chỉ dạng
+  `https://<tài khoản>.github.io/<repo>/`.
+- **CI**: `.github/workflows/ci.yml` chạy typecheck, test và build cho mỗi push/PR.
+
+### Service worker
+
+Plugin `serviceWorker` trong `vite.config.ts` tạo `dist/sw.js` từ `pwa/service-worker.js`, kèm danh
+sách mọi tệp của bản build và một mã phiên bản. Trang mở bằng mạng trước (bản mới hiện ngay lần tải
+sau), tệp build lấy từ cache; khi có bản mới, app báo và chỉ chuyển khi người dùng bấm *Tải lại*.
+Thêm tệp tĩnh mới vào `public/` mà app cần khi offline thì thêm vào `PUBLIC_FILES` trong
+`vite.config.ts`.

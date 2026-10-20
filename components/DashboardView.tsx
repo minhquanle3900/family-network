@@ -158,7 +158,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
     const topNames = [...names.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
 
     return {
-      total: peopleList.length, living: living.length, deceased: deceased.length, avgLifespan,
+      total: peopleList.length, living: living.length, deceased: deceased.length, avgLifespan, lifespanCount: lifespans.length,
       generationCount: byGeneration.length ? byGeneration[byGeneration.length - 1][0] : 0,
       byGeneration, byBranch, decades, lifespanBands, males, females,
       oldestLiving, longestLived, longestMarriage, youngest, completeness, topNames,
@@ -196,7 +196,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
         <StatTile label="Thành viên" value={stats.total} detail={<>{stats.living} còn sống · {stats.deceased} đã mất</>} />
         <StatTile label="Số đời" value={stats.generationCount} detail="Tính từ đời thủy tổ" />
         <StatTile label="Số chi" value={stats.byBranch.length} detail={stats.byBranch[0] ? `Đông nhất: ${stats.byBranch[0][0]}` : undefined} />
-        <StatTile label="Tuổi thọ trung bình" value={stats.avgLifespan ?? '—'} detail={`Dựa trên ${stats.deceased} người đã mất`} />
+        <StatTile label="Tuổi thọ trung bình" value={stats.avgLifespan ?? '—'} detail={`Dựa trên ${stats.lifespanCount} người có năm sinh và năm mất`} />
         <StatTile
           label="Độ đầy đủ dữ liệu"
           value={<>{stats.overallCompleteness}<span className="text-lg">%</span></>}

@@ -15,6 +15,8 @@ export interface NotifyOptions {
   tone?: 'success' | 'error' | 'info';
   /** A button in the toast, e.g. "Hoàn tác"; the toast closes when it is pressed. */
   action?: { label: string; onClick: () => void };
+  /** Stays until closed, e.g. the "new version available" notice. */
+  sticky?: boolean;
 }
 
 interface Dialogs {
@@ -62,6 +64,7 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const toast: Toast = { tone: 'info', ...(typeof options === 'string' ? { message: options } : options), id: nextId.current++ };
     setToasts((list) => [...list.slice(-2), toast]);
     // Errors, long details and toasts with an action stay longer.
+    if (toast.sticky) return;
     const duration = toast.action ? 10000 : toast.tone === 'error' || toast.detail ? 8000 : 3500;
     setTimeout(() => setToasts((list) => list.filter((t) => t.id !== toast.id)), duration);
   }, []);

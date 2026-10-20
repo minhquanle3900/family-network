@@ -1,8 +1,12 @@
 {
-  "name": "family-tree",
+  "name": "gia-pha-dong-ho",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Ứng dụng web quản lý gia phả dòng họ: cây gia phả, xưng hô, ngày giỗ âm lịch, mộ phần và nơi thờ tự.",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",

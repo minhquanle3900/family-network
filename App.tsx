@@ -27,6 +27,7 @@ import { computeFamilyRoles } from './utils/familyRoles';
 import MapIcon from './components/icons/MapIcon';
 import WelcomeScreen from './components/WelcomeScreen';
 import { lifeYears } from './utils/dates';
+import { registerServiceWorker } from './utils/pwa';
 
 // Leaflet is loaded only when the map view is opened.
 const MapView = lazy(() => import('./components/map/MapView'));
@@ -95,6 +96,17 @@ const App: React.FC = () => {
   useEffect(() => {
     setDisplayRootId(rootId);
   }, [rootId]);
+
+  // Offline support in the production build; a new deploy is offered, never forced mid-edit.
+  useEffect(() => {
+    registerServiceWorker((applyUpdate) => notify({
+      message: 'Đã có phiên bản mới của ứng dụng.',
+      detail: 'Tải lại để dùng bản mới; dữ liệu gia phả vẫn giữ nguyên.',
+      tone: 'info',
+      sticky: true,
+      action: { label: 'Tải lại', onClick: applyUpdate },
+    }));
+  }, [notify]);
 
   const normalizeString = (str: string | undefined): string => {
     if (!str) return '';
