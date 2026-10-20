@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Gender } from '../types';
+import { Gender, People } from '../types';
 import { findRelationship } from '../utils/relationship';
 import { findRelationshipPath, getGenerations, pickRootId } from '../utils/relationshipPath';
 import { computeFamilyRoles, nameAnnotation, splitNameNote } from '../utils/familyRoles';
@@ -65,6 +65,27 @@ describe('findRelationship (what is A to B)', () => {
     };
     expect(findRelationship(p, 'nuoi', 'cha')).toBe('Con trai (nuôi)');
     expect(findRelationship(p, 'rieng', 'con')).toBe('Em gái (cùng cha khác mẹ)');
+  });
+});
+
+describe('spouses of cousins and far relatives', () => {
+  const p: People = {
+    ...familyPeople(),
+    chiDau: person('chiDau', Gender.Female, { name: 'Chị Dâu', spouseIds: ['anhHo'] }),
+    chauHo: person('chauHo', Gender.Male, { fatherId: 'anhHo', motherId: 'chiDau', birthDate: '1980-01-01' }),
+    voCon: person('voCon', Gender.Female, { spouseIds: ['con'] }),
+  };
+  p.anhHo = { ...p.anhHo, spouseIds: ['chiDau'] };
+  p.con = { ...p.con, spouseIds: ['voCon'] };
+
+  it('names the in-law by the relative’s word', () => {
+    expect(findRelationship(p, 'chiDau', 'con')).toBe('Chị dâu họ');
+    expect(findRelationship(p, 'con', 'chauHo')).toBe('Chú họ');
+    expect(findRelationship(p, 'voCon', 'chauHo')).toBe('Thím họ');
+  });
+
+  it('lets a wife call her husband’s young relatives cháu, without "bên chồng"', () => {
+    expect(findRelationship(p, 'chauHo', 'voCon')).toBe('Cháu họ');
   });
 });
 

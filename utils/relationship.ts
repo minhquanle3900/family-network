@@ -1,4 +1,5 @@
 import { People, Person, Gender } from '../types';
+import { childrenIndex } from './relationshipPath';
 
 /**
  * Vietnamese kinship terms. Every function answers "what is person1 TO person2?",
@@ -16,7 +17,7 @@ export interface BloodRelationship {
   uncleTerm?: UncleTerm;
 }
 
-interface AncestorInfo {
+export interface AncestorInfo {
   level: number;
   /** The person one step closer to the start of the search (undefined for the start itself). */
   next?: string;
@@ -39,8 +40,18 @@ const isOlder = (a?: Person, b?: Person): boolean | null => {
   return a.birthDate < b.birthDate;
 };
 
-const getAncestors = (people: People, startId: string): Map<string, AncestorInfo> => {
+// Ancestors of a person depend only on the people object, which is replaced on every change:
+// cached per object, relating one person to everyone in the tree stays fast.
+const ancestorCache = new WeakMap<People, Map<string, Map<string, AncestorInfo>>>();
+
+/** Everyone above a person (by birth or adoption) with the number of generations up, the person at 0. Cached: do not modify. */
+export const getAncestors = (people: People, startId: string): Map<string, AncestorInfo> => {
+  let byPerson = ancestorCache.get(people);
+  if (!byPerson) { byPerson = new Map(); ancestorCache.set(people, byPerson); }
+  const cached = byPerson.get(startId);
+  if (cached) return cached;
   const ancestors = new Map<string, AncestorInfo>();
+  byPerson.set(startId, ancestors);
   const queue: { id: string; level: number; next?: string }[] = [{ id: startId, level: 0 }];
   for (let head = 0; head < queue.length; head++) {
     const { id, level, next } = queue[head];
@@ -58,6 +69,9 @@ const stepToward = (ancestors: Map<string, AncestorInfo>, fromId: string, stepsF
   while ((ancestors.get(id)?.level ?? 0) > stepsFromStart) id = ancestors.get(id)!.next!;
   return id;
 };
+
+/** Word for the generation `up` levels above: 2 ông/bà, 3 cụ, 4 kỵ. */
+const generationWord = (up: number) => (up === 2 ? 'Ông' : up === 3 ? 'Cụ' : up === 4 ? 'Kỵ' : `Tổ ${up} đời`);
 
 const siblingTerm = (p1: Person, p2: Person): string => {
   const older = isOlder(p1, p2);
@@ -151,6 +165,10 @@ export const findBloodRelationship = (people: People, id1: string, id2: string):
   }
   if (l1 === 3 && l2 === 1) return { kind: 'nephew', text: 'Cháu' };
 
+  // Siblings of a great-grandparent (or further up) are called like that generation: Cụ, Kỵ.
+  if (l1 === 1 && l2 >= 4) return { kind: 'elderCousin', text: `${generationWord(l2 - 1)} ${byGender(p1, 'ông', 'bà', '')}`.trim() };
+  if (l2 === 1 && l1 >= 4) return { kind: 'youngerCousin', text: l1 === 4 ? 'Chắt' : l1 === 5 ? 'Chút' : `Hậu duệ đời thứ ${l1 - 1}` };
+
   // Cousins of the same generation: seniority (vai vế) follows the two branch heads, not personal age.
   if (l1 === l2) {
     const senior = isOlder(people[head1], people[head2]);
@@ -159,15 +177,16 @@ export const findBloodRelationship = (people: People, id1: string, id2: string):
     return { kind: 'cousin', text: l1 === 2 ? `${term} họ` : `${term} họ (chung ${shared})` };
   }
 
-  // Cousins one or more generations apart
-  if (l1 > l2) return { kind: 'youngerCousin', text: 'Cháu họ' };
+  // Cousins one or more generations apart, named by the generation gap.
+  if (l1 > l2) return { kind: 'youngerCousin', text: l1 - l2 === 3 ? 'Chắt họ' : l1 - l2 === 4 ? 'Chút họ' : 'Cháu họ' };
   if (l2 - l1 === 1) {
     const senior = isOlder(people[head1], people[head2]);
     if (senior) return { kind: 'elderCousin', text: 'Bác họ' };
     const text = p2PaternalSide ? byGender(p1, 'Chú họ', 'Cô họ', 'Chú/Cô họ') : byGender(p1, 'Cậu họ', 'Dì họ', 'Cậu/Dì họ');
     return { kind: 'elderCousin', text: senior === null && p2PaternalSide && isMale(p1) ? 'Chú/Bác họ' : text };
   }
-  return { kind: 'elderCousin', text: byGender(p1, 'Ông họ', 'Bà họ', 'Ông/Bà họ') };
+  if (l2 - l1 === 2) return { kind: 'elderCousin', text: byGender(p1, 'Ông họ', 'Bà họ', 'Ông/Bà họ') };
+  return { kind: 'elderCousin', text: `${generationWord(l2 - l1)} họ` };
 };
 
 /** person1 is married to someone who is a blood relative of person2. */
@@ -194,12 +213,36 @@ const throughOwnSpouse = (p1: Person, spouse: Person, rel: BloodRelationship, p2
         case 'cau': return 'Mợ';
         case 'co':
         case 'di': return 'Dượng';
-        default: return `${male ? 'Chồng' : 'Vợ'} của ${rel.text.toLowerCase()}`;
+        default: return swapOngBa(rel.text);
       }
+    // A second wife of a grandfather is "bà", the husband of a great-aunt "ông"...
+    case 'ancestor':
+      return swapOngBa(rel.text);
+    case 'elderCousin': {
+      const inLaw = rel.text.match(/^(Chú|Bác|Cô|Cậu|Dì|Chú\/Bác|Chú\/Cô|Cậu\/Dì) họ$/);
+      if (inLaw) return `${({ 'Chú': 'Thím', 'Bác': 'Bác', 'Cô': 'Dượng', 'Cậu': 'Mợ', 'Dì': 'Dượng', 'Chú/Bác': 'Thím/Bác', 'Chú/Cô': 'Thím/Dượng', 'Cậu/Dì': 'Mợ/Dượng' } as Record<string, string>)[inLaw[1]]} họ`;
+      return swapOngBa(rel.text);
+    }
+    case 'cousin': {
+      const seniority = rel.text.match(/^(Anh|Chị|Em|Anh\/Chị\/Em) họ/)?.[1];
+      if (seniority === 'Anh' || seniority === 'Chị') return male ? 'Anh rể họ' : 'Chị dâu họ';
+      if (seniority === 'Em') return male ? 'Em rể họ' : 'Em dâu họ';
+      return male ? 'Anh/Em rể họ' : 'Chị/Em dâu họ';
+    }
+    case 'youngerCousin':
+      return male ? 'Cháu rể' : 'Cháu dâu';
     default:
       return `${male ? 'Chồng' : 'Vợ'} của ${rel.text.toLowerCase()}`;
   }
 };
+
+/** The partner's word: Ông ↔ Bà ("Ông họ" → "Bà họ", "Cụ ông" → "Cụ bà"); Cụ/Kỵ alone stay. */
+const swapOngBa = (text: string): string =>
+  /^Ông\b/.test(text) ? text.replace(/^Ông/, 'Bà')
+    : /^Bà\b/.test(text) ? text.replace(/^Bà/, 'Ông')
+    : / ông$/.test(text) ? text.replace(/ ông$/, ' bà')
+    : / bà$/.test(text) ? text.replace(/ bà$/, ' ông')
+    : text;
 
 /** person1 is a blood relative of person2's spouse. */
 const throughOtherSpouse = (people: People, p1: Person, p2: Person, spouse: Person, rel: BloodRelationship): string => {
@@ -222,6 +265,10 @@ const throughOtherSpouse = (people: People, p1: Person, p2: Person, spouse: Pers
       const term = older === null ? 'Anh/Chị/Em' : older ? byGender(p1, 'Anh', 'Chị', 'Anh/Chị') : 'Em';
       return `${term} ${side}`;
     }
+    // Younger relatives of one's husband or wife are simply one's own cháu, chắt.
+    case 'descendant':
+    case 'youngerCousin':
+      return rel.text.replace(/ \(bên (nội|ngoại)\)$/, '').replace(/^Cháu (nội|ngoại)$/, 'Cháu');
     default:
       return `${rel.text.replace(/ \(bên (nội|ngoại)\)$/, '')} bên ${side}`;
   }
@@ -230,8 +277,7 @@ const throughOtherSpouse = (people: People, p1: Person, p2: Person, spouse: Pers
 const spousesOf = (people: People, p: Person): Person[] =>
   (p.spouseIds ?? []).map((id) => people[id]).filter((s): s is Person => !!s);
 
-const childrenOf = (people: People, id: string): Person[] =>
-  (Object.values(people) as Person[]).filter((c) => parentIdsOf(c).includes(id));
+const childrenOf = (people: People, id: string): Person[] => (childrenIndex(people).get(id) ?? []).map((c) => people[c]);
 
 /** Full relationship of person1 to person2, including the common in-law terms. */
 export const findRelationship = (people: People, id1: string, id2: string): string => {

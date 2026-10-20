@@ -8,6 +8,7 @@ import { splitNameNote } from '../utils/familyRoles';
 import { formatPhone, telUrl } from '../utils/contact';
 import { directionsUrl } from '../utils/geo';
 import { downloadFile } from '../utils/backup';
+import { Kin } from '../utils/kinship';
 
 type EventType = 'Giỗ' | 'Sinh nhật' | 'Mừng thọ' | 'Ngày cưới' | 'Đầy tháng' | '100 ngày';
 
@@ -29,6 +30,9 @@ interface UpcomingEventsViewProps {
   getPerson: (id: string | undefined) => Person | undefined;
   onViewPerson: (person: Person) => void;
   places: Places;
+  /** The viewer and everyone relative to them: "Giỗ ông nội của bạn", and a filter for close relatives. */
+  meId?: string | null;
+  kinship?: Map<string, Kin> | null;
 }
 
 const TYPE_STYLE: Record<EventType, { icon: string; badge: string; bar: string }> = {
@@ -39,6 +43,9 @@ const TYPE_STYLE: Record<EventType, { icon: string; badge: string; bar: string }
   'Đầy tháng': { icon: '👶', badge: 'bg-sky-100 text-sky-800', bar: 'bg-sky-500' },
   '100 ngày': { icon: '🙏', badge: 'bg-slate-200 text-slate-800', bar: 'bg-slate-600' },
 };
+
+/** "Close relatives" for the events filter: up to great-grandparents, first cousins and their children. */
+const CLOSE_KIN_LINKS = 4;
 
 const RANGES = [
   { days: 30, label: '30 ngày' },
@@ -160,16 +167,18 @@ const toIcs = (events: UpcomingEvent[]) => {
   return lines.join('\r\n');
 };
 
-const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, getPerson, onViewPerson, places }) => {
+const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, getPerson, onViewPerson, places, meId, kinship }) => {
   const [rangeDays, setRangeDays] = useState(90);
   const [hidden, setHidden] = useState<Set<EventType>>(new Set());
   const [branch, setBranch] = useState('');
+  const [closeOnly, setCloseOnly] = useState(false);
   const today = useMemo(startOfToday, []);
   const horizon = useMemo(() => new Date(today.getTime() + rangeDays * DAY_MS), [today, rangeDays]);
   const branches = useMemo(() => [...new Set(peopleList.map((p) => p.branch).filter(Boolean) as string[])].sort(), [peopleList]);
 
   const allEvents = useMemo(() => generateEvents(peopleList, getPerson, places, today, horizon), [peopleList, getPerson, places, today, horizon]);
-  const inBranch = allEvents.filter((e) => !branch || e.person.branch === branch);
+  const isClose = (e: UpcomingEvent) => e.person.id === meId || (kinship?.get(e.person.id)?.distance ?? Infinity) <= CLOSE_KIN_LINKS;
+  const inBranch = allEvents.filter((e) => (!branch || e.person.branch === branch) && (!closeOnly || !kinship || isClose(e)));
   const events = inBranch.filter((e) => !hidden.has(e.type));
   const counts = inBranch.reduce<Partial<Record<EventType, number>>>((acc, e) => ({ ...acc, [e.type]: (acc[e.type] ?? 0) + 1 }), {});
   const todayEvents = events.filter((e) => daysUntil(e.date, today) === 0);
@@ -187,6 +196,12 @@ const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, get
 
   const todayLunar = lunarOf(today);
   const toggleType = (type: EventType) => setHidden((prev) => { const next = new Set(prev); if (next.has(type)) next.delete(type); else next.add(type); return next; });
+  /** "ông nội của bạn" next to the name, when the viewer is chosen. */
+  const KinNote: React.FC<{ e: UpcomingEvent }> = ({ e }) => {
+    if (e.person.id === meId) return <span className="ml-1 text-xs font-semibold text-emerald-700">(bạn)</span>;
+    const call = kinship?.get(e.person.id)?.call;
+    return call ? <span className="ml-1 text-xs font-semibold text-violet-700">({call.toLowerCase()} của bạn)</span> : null;
+  };
   const when = (e: UpcomingEvent) => { const d = daysUntil(e.date, today); return d === 0 ? 'Hôm nay' : d === 1 ? 'Ngày mai' : `Còn ${d} ngày`; };
 
   const Actions: React.FC<{ e: UpcomingEvent; compact?: boolean }> = ({ e, compact }) => (
@@ -223,6 +238,12 @@ const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, get
             <button key={r.days} onClick={() => setRangeDays(r.days)} className={`px-3 py-1.5 text-sm font-semibold rounded-lg ${rangeDays === r.days ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}>{r.label}</button>
           ))}
         </div>
+        {kinship && (
+          <label className="flex items-center gap-1.5 text-sm font-semibold text-violet-800 bg-violet-50 border border-violet-200 rounded-lg px-2.5 py-1.5" title={`Chỉ người cách bạn tối đa ${CLOSE_KIN_LINKS} bậc`}>
+            <input type="checkbox" checked={closeOnly} onChange={(e) => setCloseOnly(e.target.checked)} />
+            Họ hàng gần tôi
+          </label>
+        )}
         {branches.length > 0 && (
           <select value={branch} onChange={(e) => setBranch(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm" aria-label="Lọc theo chi">
             <option value="">Tất cả các chi</option>
@@ -270,6 +291,7 @@ const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, get
                       <PersonAvatar person={e.person} size="md" />
                       <div className="min-w-0">
                         <p className="font-bold text-gray-900 truncate">{shortName(e.person)}</p>
+                        <KinNote e={e} />
                         <p className="text-sm text-gray-600">{e.title}</p>
                       </div>
                     </div>
@@ -310,6 +332,7 @@ const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, get
                             <p className="text-sm">
                               <span className={`mr-2 px-1.5 py-0.5 rounded text-[11px] font-semibold ${TYPE_STYLE[e.type].badge}`}>{TYPE_STYLE[e.type].icon} {e.type}</span>
                               <button onClick={() => onViewPerson(e.person)} className="font-semibold text-gray-900 hover:text-blue-700">{shortName(e.person)}</button>
+                              <KinNote e={e} />
                               <span className="text-gray-600"> — {e.title}</span>
                             </p>
                             <p className="text-xs text-gray-500 mt-0.5">

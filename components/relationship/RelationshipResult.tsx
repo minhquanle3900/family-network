@@ -13,11 +13,13 @@ interface RelationshipResultProps {
   /** Highlight the chain of people on the tree. */
   onHighlightPath?: (ids: string[]) => void;
   onSwap?: () => void;
+  /** personA is the viewer: phrase it as "Bạn gọi … là" / "… gọi bạn là". */
+  personAIsMe?: boolean;
 }
 
 /** Both directions of the kinship term plus the chain of family links that connects the two. */
 const RelationshipResult: React.FC<RelationshipResultProps> = ({
-  people, personA, personB, findRelationship, onSelectPerson, onHighlightPath, onSwap,
+  people, personA, personB, findRelationship, onSelectPerson, onHighlightPath, onSwap, personAIsMe,
 }) => {
   const bToA = findRelationship(personB.id, personA.id);
   const aToB = findRelationship(personA.id, personB.id);
@@ -46,14 +48,14 @@ const RelationshipResult: React.FC<RelationshipResultProps> = ({
 
       <div className="grid sm:grid-cols-2 gap-2">
         <div className="rounded-xl bg-purple-50 border border-purple-100 p-3">
-          <p className="text-xs text-purple-600">{personB.name} là</p>
+          <p className="text-xs text-purple-600">{personAIsMe ? `Bạn gọi ${personB.name} là` : `${personB.name} là`}</p>
           <p className="text-lg font-bold text-purple-900 leading-snug">{bToA}</p>
-          <p className="text-xs text-purple-600">của {personA.name}</p>
+          {!personAIsMe && <p className="text-xs text-purple-600">của {personA.name}</p>}
         </div>
         <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-3">
-          <p className="text-xs text-indigo-600">{personA.name} là</p>
+          <p className="text-xs text-indigo-600">{personAIsMe ? `${personB.name} gọi bạn là` : `${personA.name} là`}</p>
           <p className="text-lg font-bold text-indigo-900 leading-snug">{aToB}</p>
-          <p className="text-xs text-indigo-600">của {personB.name}</p>
+          {!personAIsMe && <p className="text-xs text-indigo-600">của {personB.name}</p>}
         </div>
       </div>
 

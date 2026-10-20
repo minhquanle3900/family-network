@@ -1,7 +1,7 @@
 {
   "name": "gia-pha-dong-ho",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Ứng dụng web quản lý gia phả dòng họ: cây gia phả, xưng hô, ngày giỗ âm lịch, mộ phần và nơi thờ tự.",
   "type": "module",
   "engines": {

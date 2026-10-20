@@ -9,6 +9,7 @@ import { deathLunarOf, formatDate, isDeceased, lifeYears } from '../utils/dates'
 import { nameAnnotation, splitNameNote } from '../utils/familyRoles';
 import { formatPhone, telUrl } from '../utils/contact';
 import { downloadFile } from '../utils/backup';
+import { Kin, KIN_GROUPS, KinGroup } from '../utils/kinship';
 
 interface ListViewProps {
   peopleList: Person[];
@@ -20,11 +21,14 @@ interface ListViewProps {
   roles: Record<string, string>;
   /** Generation of each person from the founder (1 = founder). */
   generations: Map<string, number>;
+  /** The viewer and everyone relative to them: adds "Bạn gọi" and the "Gần tôi" sort and grouping. */
+  meId?: string | null;
+  kinship?: Map<string, Kin> | null;
 }
 
 type Status = 'all' | 'living' | 'deceased';
-type SortKey = 'generation' | 'name' | 'birth' | 'branch';
-type GroupBy = 'none' | 'generation' | 'branch';
+type SortKey = 'generation' | 'name' | 'birth' | 'branch' | 'kin';
+type GroupBy = 'none' | 'generation' | 'branch' | 'kin';
 type Layout = 'table' | 'cards';
 
 const fold = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
@@ -34,12 +38,13 @@ const shortName = (p: Person) => splitNameNote(p.name).main;
 /** Rows rendered at first and added each time the end of the list scrolls into view. */
 const PAGE_SIZE = 150;
 
-const SORTS: Record<SortKey, string> = { generation: 'Theo đời', name: 'Theo tên', birth: 'Theo năm sinh', branch: 'Theo chi' };
+const SORTS: Record<SortKey, string> = { generation: 'Theo đời', name: 'Theo tên', birth: 'Theo năm sinh', branch: 'Theo chi', kin: 'Gần tôi nhất' };
+const KIN_ORDER = KIN_GROUPS.map((g) => g.key);
 
 /** Name used for alphabetical order: Vietnamese names sort by the given name (last word). */
 const givenName = (p: Person) => fold(shortName(p).split(/\s+/).pop());
 
-const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEdit, onDelete, roles, generations }) => {
+const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEdit, onDelete, roles, generations, meId, kinship }) => {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<Status>('all');
   const [branch, setBranch] = useState('');
@@ -50,6 +55,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
 
   const branches = useMemo(() => [...new Set(peopleList.map((p) => p.branch).filter(Boolean) as string[])].sort(), [peopleList]);
   const gen = (p: Person) => generations.get(p.id) ?? 99;
+  const distance = (p: Person) => (p.id === meId ? -1 : kinship?.get(p.id)?.distance ?? 999);
 
   const filtered = useMemo(() => {
     const q = fold(query.trim());
@@ -67,26 +73,35 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
       name: (a, b) => givenName(a).localeCompare(givenName(b), 'vi') || fold(a.name).localeCompare(fold(b.name), 'vi'),
       birth: byBirth,
       branch: (a, b) => (a.branch ?? '~').localeCompare(b.branch ?? '~') || gen(a) - gen(b) || byBirth(a, b),
+      // Me first, then by links away; people not connected to me last.
+      kin: (a, b) => distance(a) - distance(b) || byBirth(a, b),
     };
-    return [...filtered].sort(compare[sortKey]);
-    // gen reads `generations`, already a dependency.
-  }, [filtered, sortKey, generations]);
+    return [...filtered].sort(compare[kinship ? sortKey : sortKey === 'kin' ? 'generation' : sortKey]);
+    // gen and distance read `generations` and `kinship`, already dependencies.
+  }, [filtered, sortKey, generations, kinship]);
 
   const groups = useMemo(() => {
-    if (groupBy === 'none') return [{ key: 'all', title: '', people: sorted }];
+    if (groupBy === 'none' || (groupBy === 'kin' && !kinship)) return [{ key: 'all', title: '', people: sorted }];
     const map = new Map<string, Person[]>();
     sorted.forEach((p) => {
-      const key = groupBy === 'generation' ? String(gen(p)) : p.branch ?? '';
+      const key = groupBy === 'generation' ? String(gen(p))
+        : groupBy === 'kin' ? (p.id === meId ? 'me' : kinship!.get(p.id)?.group ?? 'none')
+        : p.branch ?? '';
       const group = map.get(key);
       if (group) group.push(p); else map.set(key, [p]);
     });
-    const keys = [...map.keys()].sort((a, b) => (groupBy === 'generation' ? Number(a) - Number(b) : (a || '~').localeCompare(b || '~')));
+    const kinRank = (key: string) => (key === 'me' ? -1 : key === 'none' ? 99 : KIN_ORDER.indexOf(key as KinGroup));
+    const keys = [...map.keys()].sort((a, b) => (groupBy === 'generation' ? Number(a) - Number(b)
+      : groupBy === 'kin' ? kinRank(a) - kinRank(b)
+      : (a || '~').localeCompare(b || '~')));
     return keys.map((key) => ({
       key,
-      title: groupBy === 'generation' ? (key === '99' ? 'Chưa xác định đời' : `Đời thứ ${key}`) : key || 'Chưa có chi',
+      title: groupBy === 'generation' ? (key === '99' ? 'Chưa xác định đời' : `Đời thứ ${key}`)
+        : groupBy === 'kin' ? (key === 'me' ? 'Bạn' : key === 'none' ? 'Không liên hệ với bạn' : KIN_GROUPS.find((g) => g.key === key)!.label)
+        : key || 'Chưa có chi',
       people: map.get(key)!,
     }));
-  }, [sorted, groupBy, generations]);
+  }, [sorted, groupBy, generations, kinship, meId]);
 
   // Long lists render in pages: the first rows show at once, more follow while scrolling.
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -112,6 +127,12 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
   }, [hasMore, limit]);
 
   const livingCount = filtered.filter((p) => !isDeceased(p)).length;
+  /** What the viewer calls this person, under the name. */
+  const KinTag: React.FC<{ p: Person }> = ({ p }) => {
+    if (p.id === meId) return <p className="text-[11px] font-bold text-emerald-700">★ Bạn</p>;
+    const kin = kinship?.get(p.id);
+    return kin?.call ? <p className="text-[11px] font-semibold text-violet-700 truncate max-w-[16rem]">Bạn gọi: {kin.call} · {kin.distance} bậc</p> : null;
+  };
   /** Rows and cards open the profile on click, Enter or Space. */
   const openable = (p: Person) => ({
     tabIndex: 0,
@@ -200,7 +221,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
           <label className="flex items-center gap-1 text-xs text-gray-500">
             Sắp xếp
             <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="border border-gray-300 rounded-lg px-2 py-1 text-xs font-semibold text-gray-700">
-              {(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}
+              {(Object.keys(SORTS) as SortKey[]).filter((k) => k !== 'kin' || kinship).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}
             </select>
           </label>
           <label className="flex items-center gap-1 text-xs text-gray-500">
@@ -208,6 +229,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
             <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)} className="border border-gray-300 rounded-lg px-2 py-1 text-xs font-semibold text-gray-700">
               <option value="generation">Theo đời</option>
               <option value="branch">Theo chi</option>
+              {kinship && <option value="kin">Theo quan hệ với tôi</option>}
               <option value="none">Không nhóm</option>
             </select>
           </label>
@@ -262,6 +284,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                               <span className={`ml-1 text-xs ${p.gender === Gender.Female ? 'text-pink-500' : p.gender === Gender.Male ? 'text-blue-500' : 'text-gray-400'}`}>{p.gender === Gender.Female ? '♀' : p.gender === Gender.Male ? '♂' : ''}</span>
                             </p>
                             {nameAnnotation(p, roles[p.id]) && <p className="font-serif italic text-xs text-gray-500 truncate max-w-[16rem]">{nameAnnotation(p, roles[p.id])}</p>}
+                            <KinTag p={p} />
                           </div>
                         </div>
                       </td>
@@ -315,6 +338,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                         <div className="min-w-0 flex-1">
                           <p className={`font-bold leading-tight ${deceased ? 'text-gray-600' : 'text-gray-900'}`}>{shortName(p)}</p>
                           {nameAnnotation(p, roles[p.id]) && <p className="font-serif italic text-xs text-gray-500 line-clamp-1">{nameAnnotation(p, roles[p.id])}</p>}
+                          <KinTag p={p} />
                           <p className="text-xs text-gray-600 mt-1 tabular-nums">{years(p)} · {describeLifespan(p)}</p>
                           <div className="flex flex-wrap gap-1 mt-1.5">
                             {generations.get(p.id) && <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[10px] font-semibold">Đời {generations.get(p.id)}</span>}

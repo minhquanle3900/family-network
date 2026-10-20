@@ -27,16 +27,21 @@ import { computeFamilyRoles } from './utils/familyRoles';
 import MapIcon from './components/icons/MapIcon';
 import WelcomeScreen from './components/WelcomeScreen';
 import UndoIcon from './components/icons/UndoIcon';
+import KinIcon from './components/icons/KinIcon';
+import KinView from './components/KinView';
+import { useMe } from './hooks/useMe';
+import { computeKinship } from './utils/kinship';
 import { lifeYears } from './utils/dates';
 import { registerServiceWorker } from './utils/pwa';
 
 // Leaflet is loaded only when the map view is opened.
 const MapView = lazy(() => import('./components/map/MapView'));
 
-type ViewMode = 'tree' | 'list' | 'events' | 'timeline' | 'dashboard' | 'map';
+type ViewMode = 'tree' | 'kin' | 'list' | 'events' | 'timeline' | 'dashboard' | 'map';
 
 const NAV_ITEMS: { mode: ViewMode; label: string; shortLabel: string; Icon: React.FC<{ className?: string }> }[] = [
   { mode: 'tree', label: 'Cây gia phả', shortLabel: 'Cây', Icon: UsersIcon },
+  { mode: 'kin', label: 'Họ hàng của tôi', shortLabel: 'Họ hàng', Icon: KinIcon },
   { mode: 'list', label: 'Danh sách', shortLabel: 'Danh sách', Icon: ListIcon },
   { mode: 'events', label: 'Sự kiện', shortLabel: 'Sự kiện', Icon: GiftIcon },
   { mode: 'timeline', label: 'Dòng thời gian', shortLabel: 'Thời gian', Icon: ClockIcon },
@@ -83,6 +88,7 @@ const App: React.FC = () => {
 
   const [displayOptions, setDisplayOptions] = useState({
     showGenerations: true,
+    showKinship: true,
     showSpouses: true,
     showAvatars: true,
   });
@@ -96,6 +102,10 @@ const App: React.FC = () => {
   const [linkingState, setLinkingState] = useState<{ person1: Person | null; person2: Person | null }>({ person1: null, person2: null });
   
   const rootPerson = getPerson(rootId ?? undefined);
+
+  // "Me": who uses this browser, and everyone placed relative to them (xưng hô, side, distance).
+  const { meId, setMe, promptDismissed, dismissPrompt } = useMe(people);
+  const kinship = useMemo(() => (meId ? computeKinship(people, meId) : null), [people, meId]);
 
   useEffect(() => {
     setDisplayRootId(rootId);
@@ -476,17 +486,19 @@ const App: React.FC = () => {
           </button>
 
           <nav className="hidden md:flex items-center gap-0.5 bg-gray-100 rounded-xl p-1 ml-1" aria-label="Các trang">
-            {NAV_ITEMS.map(({ mode, label, Icon }) => (
+            {NAV_ITEMS.map(({ mode, label, shortLabel, Icon }) => (
               <button
                 key={mode}
                 onClick={() => goToView(mode)}
                 aria-current={viewMode === mode ? 'page' : undefined}
-                className={`flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition ${viewMode === mode ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'}`}
+                className={`flex items-center gap-1.5 px-2.5 xl:px-2 2xl:px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition ${viewMode === mode ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'}`}
                 title={label}
                 aria-label={label}
               >
                 <Icon className="w-4.5 h-4.5" />
-                <span className="hidden xl:inline">{label}</span>
+                {/* Short names from 1280 px, full names where there is room for seven of them. */}
+                <span className="hidden xl:inline 2xl:hidden">{shortLabel}</span>
+                <span className="hidden 2xl:inline">{label}</span>
               </button>
             ))}
           </nav>
@@ -518,7 +530,10 @@ const App: React.FC = () => {
                           <PersonAvatar person={person} size="sm" />
                           <span className="min-w-0">
                             <span className="block font-semibold text-gray-900 truncate">{person.name}</span>
-                            <span className="block text-xs text-gray-500">{lifeYears(person)}{person.branch && ` · ${person.branch}`}</span>
+                            <span className="block text-xs text-gray-500">
+                              {person.id === meId ? <b className="text-emerald-700">Bạn · </b> : kinship?.get(person.id)?.call && <b className="text-violet-700">{kinship.get(person.id)!.call} · </b>}
+                              {lifeYears(person)}{person.branch && ` · ${person.branch}`}
+                            </span>
                           </span>
                         </button>
                       </li>
@@ -590,13 +605,13 @@ const App: React.FC = () => {
       </header>
 
       {/* Bottom navigation on phones. */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 grid grid-cols-6 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 grid grid-cols-7 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
         {NAV_ITEMS.map(({ mode, shortLabel, Icon }) => (
           <button
             key={mode}
             onClick={() => goToView(mode)}
             aria-current={viewMode === mode ? 'page' : undefined}
-            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${viewMode === mode ? 'text-blue-700' : 'text-gray-500'}`}
+            className={`flex flex-col items-center gap-0.5 py-2 text-[10px] font-semibold whitespace-nowrap ${viewMode === mode ? 'text-blue-700' : 'text-gray-500'}`}
           >
             <span className={`px-3 py-1 rounded-full ${viewMode === mode ? 'bg-blue-100' : ''}`}><Icon className="w-5 h-5" /></span>
             {shortLabel}
@@ -650,6 +665,16 @@ const App: React.FC = () => {
               </div>
           )}
 
+          {!meId && !promptDismissed && peopleList.length >= 3 && viewMode === 'tree' && (
+              <div className="mb-4 bg-violet-50 border border-violet-200 text-violet-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p><b>★ Bạn là ai trong gia phả?</b> Chọn chính mình để xem bạn gọi từng người là gì, họ thuộc bên nội hay bên ngoại.</p>
+                  <div className="flex gap-2 shrink-0">
+                    <button onClick={() => goToView('kin')} className="bg-violet-600 hover:bg-violet-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Chọn tôi là…</button>
+                    <button onClick={dismissPrompt} className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5 whitespace-nowrap">Để sau</button>
+                  </div>
+              </div>
+          )}
+
           {storageError && (
               <div className="mb-4 bg-red-50 border border-red-300 text-red-800 p-3 rounded-lg shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
                   <p className="font-semibold">{storageError}</p>
@@ -695,7 +720,7 @@ const App: React.FC = () => {
                 {isLinkingMode ? 'Hủy chọn' : 'Xác định quan hệ'}
               </button>
               <div className="flex flex-wrap items-center gap-1 bg-white rounded-xl shadow-xs border p-1" aria-label="Tuỳ chọn hiển thị">
-                {([['showSpouses', 'Vợ/chồng'], ['showAvatars', 'Ảnh'], ['showGenerations', 'Số đời']] as const).map(([key, label]) => (
+                {([['showSpouses', 'Vợ/chồng'], ['showAvatars', 'Ảnh'], ['showGenerations', 'Số đời'], ...(meId ? [['showKinship', 'Xưng hô']] as const : [])] as const).map(([key, label]) => (
                   <button
                     key={key}
                     onClick={() => handleDisplayOptionChange(key)}
@@ -753,6 +778,8 @@ const App: React.FC = () => {
                             highlightPath={highlightPath ?? undefined}
                             rootGeneration={generations.get(displayRootId) ?? 1}
                             roles={familyRoles}
+                            meId={meId}
+                            kinship={displayOptions.showKinship ? kinship : null}
                         />
                    </div>
                 ) : null
@@ -766,6 +793,20 @@ const App: React.FC = () => {
                       onDelete={handleDelete}
                       roles={familyRoles}
                       generations={generations}
+                      meId={meId}
+                      kinship={kinship}
+                  />
+              )}
+              {viewMode === 'kin' && (
+                  <KinView
+                      people={people}
+                      peopleList={peopleList}
+                      meId={meId}
+                      kinship={kinship}
+                      onSetMe={setMe}
+                      onViewPerson={handleNodeClick}
+                      onHighlightPath={handleHighlightPath}
+                      findRelationship={findRelationship}
                   />
               )}
                {viewMode === 'events' && (
@@ -774,6 +815,8 @@ const App: React.FC = () => {
                       getPerson={getPerson}
                       onViewPerson={handleNodeClick}
                       places={places}
+                      meId={meId}
+                      kinship={kinship}
                   />
               )}
               {viewMode === 'timeline' && (
@@ -854,6 +897,9 @@ const App: React.FC = () => {
         onHighlightPath={handleHighlightPath}
         initialTab={detailsTab}
         initialRelationTargetId={relationTargetId}
+        meId={meId}
+        kinship={kinship}
+        onSetMe={setMe}
       />
     </div>
   );

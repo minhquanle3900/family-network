@@ -55,12 +55,33 @@ Bấm vào một người để mở hồ sơ, gồm các tab:
 - *Mộ & thờ tự*, *Trực hệ* (tổ tiên nội/ngoại tới đời kỵ và con cháu, tô sáng dòng trực hệ trên cây),
   *Liên hệ*, *Quan hệ* (chọn người thứ hai).
 
+## Họ hàng của tôi — định vị quan hệ theo bạn
+
+Chọn *Đây là tôi* trong hồ sơ của mình (hoặc trang **Họ hàng**). Lựa chọn chỉ lưu trên máy đang dùng,
+nên mỗi người trong họ dùng chung một tệp sao lưu vẫn tự chọn chính mình. Từ đó:
+
+- Trang **Họ hàng của tôi**: mọi người được xếp theo nhóm *Gia đình*, *Bên nội*, *Bên ngoại*, *Con
+  cháu*, *Bên vợ/chồng*, *Họ hàng xa*; mỗi người ghi bạn gọi họ là gì, họ gọi bạn là gì và cách bạn
+  bao nhiêu bậc (số mối nối cha mẹ – con – vợ chồng), gần nhất trước. Nút bên cạnh tô sáng đường liên
+  hệ trên cây.
+- Ô **Tôi gọi người này là gì?**: gõ tên một người để xem hai chiều xưng hô và đường liên hệ từng bước.
+- **Cây**: mỗi thẻ có nhãn bạn gọi người đó (Ông nội, Bác, Anh họ…), thẻ của bạn ghi *Bạn*; nút *Tôi ở
+  đâu?* đưa cây về chỗ bạn; tắt/bật bằng nút *Xưng hô*.
+- **Hồ sơ**: nhãn *Bạn gọi: …* trên đầu, ô *Quan hệ với bạn* (nhóm, số bậc, hai chiều xưng hô, đường liên
+  hệ trên cây); tab *Quan hệ* mở sẵn với bạn là người thứ hai.
+- **Danh sách**: dòng *Bạn gọi: …* dưới tên, sắp xếp *Gần tôi nhất*, nhóm *Theo quan hệ với tôi*.
+- **Sự kiện**: ghi "(ông nội của bạn)" cạnh tên, lọc *Họ hàng gần tôi* (trong 4 bậc).
+- Ô tìm người trên thanh trên cùng cũng ghi bạn gọi người đó là gì.
+
 ## Xưng hô và quan hệ
 
 - Xưng hô tiếng Việt hai chiều: nội/ngoại, Chú/Bác/Cô/Cậu/Dì theo thứ bậc so với cha mẹ, anh/chị/em
   họ theo vai vế của nhánh (không theo tuổi), cụ, kỵ, chắt, chút.
 - Quan hệ thông gia: con dâu, con rể, bố/mẹ chồng/vợ, anh rể, em vợ, thím, mợ, dượng, bác gái, cột
   chèo, chị em bạn dâu, thông gia; cháu gọi vợ của chú là "thím", vợ của cậu là "mợ"…
+- Họ hàng xa gọi theo cách biệt thế hệ: anh em của cụ là *Cụ ông/Cụ bà*, cách 3 đời trong họ là *Cụ họ*,
+  *Chắt họ*; vợ chồng của họ hàng theo đúng vai: vợ của chú họ là *Thím họ*, vợ của anh họ là *Chị dâu
+  họ*, vợ của ông họ là *Bà họ*; người vợ gọi cháu của chồng là *Cháu* (không thêm "bên chồng").
 - Đường liên hệ từng bước giữa hai người và nút *tô sáng đường liên hệ trên cây*.
 
 ## Sự kiện, dòng thời gian, thống kê

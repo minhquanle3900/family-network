@@ -73,9 +73,18 @@ export const findRelationshipPath = (people: People, fromId: string, toId: strin
   return steps;
 };
 
-/** Children of every person (by birth or adoption), built once rather than scanning everyone per person. */
+// People objects are replaced on every change, never mutated, so derived indexes can be cached per object.
+const childrenCache = new WeakMap<People, Map<string, string[]>>();
+
+/**
+ * Children of every person (by birth or adoption), built once per tree rather than scanning
+ * everyone per person. Cached: callers must not modify the returned lists.
+ */
 export const childrenIndex = (people: People): Map<string, string[]> => {
+  const cached = childrenCache.get(people);
+  if (cached) return cached;
   const index = new Map<string, string[]>();
+  childrenCache.set(people, index);
   (Object.values(people) as Person[]).forEach((c) => {
     new Set([c.fatherId, c.motherId, c.adoptiveFatherId, c.adoptiveMotherId]).forEach((parentId) => {
       if (!parentId || !people[parentId]) return;

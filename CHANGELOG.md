@@ -1,5 +1,18 @@
 # Lịch sử thay đổi
 
+## 1.2.0 — 2026-10-20
+
+### Họ hàng của tôi (định vị quan hệ theo người dùng)
+
+- Chọn "Đây là tôi" (lưu trên máy): app xếp mọi người theo quan hệ với bạn — nhóm (gia đình, bên
+  nội, bên ngoại, con cháu, bên vợ/chồng, họ hàng xa), số bậc, bạn gọi họ là gì, họ gọi bạn là gì.
+- Trang mới *Họ hàng*, ô tra "Tôi gọi người này là gì?", nhãn xưng hô trên thẻ cây và nút *Tôi ở
+  đâu?*, ô *Quan hệ với bạn* trong hồ sơ, sắp xếp/nhóm theo quan hệ trong danh sách, lọc *Họ hàng gần
+  tôi* trong sự kiện, xưng hô trong kết quả tìm kiếm.
+- Xưng hô chuẩn hơn với họ hàng xa và dâu, rể: Cụ ông/Cụ bà (anh em của cụ), Cụ họ, Chắt họ, Thím
+  họ, Chị dâu họ, Bà họ (thay "Vợ của ông họ"), người vợ gọi cháu của chồng là Cháu.
+- Tính cho 3.000 người trong ~60 ms (tổ tiên và chỉ mục con được nhớ theo từng phiên bản dữ liệu).
+
 ## 1.1.0 — 2026-10-20
 
 ### Hiệu năng (đo với gia phả 3.000 người)

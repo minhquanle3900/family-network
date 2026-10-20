@@ -14,8 +14,9 @@ import { getWeddingDate } from '../utils/marriage';
 import { deathAnniversaryLabel, formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
 import { deathLunarOf, formatDate, isDeceased, isRecordedDeceased, lifeYears, nextGioOf } from '../utils/dates';
 import { directionsUrl, formatLatLng, resolveGraveLocation } from '../utils/geo';
-import { getGenerations } from '../utils/relationshipPath';
+import { findRelationshipPath, getGenerations } from '../utils/relationshipPath';
 import { nameAnnotation, splitNameNote } from '../utils/familyRoles';
+import { Kin, KIN_GROUPS } from '../utils/kinship';
 
 type Tab = 'overview' | 'family' | 'lineage' | 'contact' | 'memorial' | 'relation';
 
@@ -44,6 +45,10 @@ interface MemberDetailsModalProps {
   initialTab?: Tab;
   /** Second person preselected in the relationship tab. */
   initialRelationTargetId?: string;
+  /** The viewer ("Đây là tôi") and everyone relative to them. */
+  meId?: string | null;
+  kinship?: Map<string, Kin> | null;
+  onSetMe?: (id: string | null) => void;
   /** Position in the family (vai vế) of each person. */
   roles: Record<string, string>;
 }
@@ -78,7 +83,7 @@ const Fact: React.FC<{ label: string; value?: React.ReactNode; hint?: React.Reac
   ) : null;
 
 const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
-  isOpen, onClose, person, people, places, rootId, getPerson, findRelationship,
+  isOpen, onClose, person, people, places, rootId, getPerson, findRelationship, meId, kinship, onSetMe,
   onEdit, onAddChild, onAddParent, onAddSpouse, onSetRoot, onShowOnMap, onMarkGrave, onHighlightPath, roles, initialTab = 'overview', initialRelationTargetId,
 }) => {
   // The modal can walk through relatives; `history` holds the people visited before.
@@ -92,8 +97,9 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
     setCurrentId(person?.id ?? null);
     setHistory([]);
     setTab(initialTab);
-    setRelationTargetId(initialRelationTargetId ?? null);
-  }, [isOpen, person?.id, initialTab, initialRelationTargetId]);
+    // The relationship tab starts with the viewer as the second person, when chosen.
+    setRelationTargetId(initialRelationTargetId ?? (meId && meId !== person?.id ? meId : null));
+  }, [isOpen, person?.id, initialTab, initialRelationTargetId, meId]);
 
   const generations = useMemo(() => getGenerations(people, rootId), [people, rootId]);
   const current = currentId ? people[currentId] : undefined;
@@ -123,7 +129,7 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
     setHistory((h) => [...h, current.id]);
     setCurrentId(p.id);
     setTab('overview');
-    setRelationTargetId(null);
+    setRelationTargetId(meId && meId !== p.id ? meId : null);
   };
   const goBack = () => {
     setHistory((h) => {
@@ -147,6 +153,8 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
   const caretaker = getPerson(current.worship?.caretakerId);
   const hasMemorial = isRecordedDeceased(current) || !!current.burial || !!current.worship;
   const relationTarget = relationTargetId ? people[relationTargetId] : undefined;
+  const isMe = current.id === meId;
+  const kin = kinship?.get(current.id);
 
   const addChild = () => {
     const single = current.spouseIds?.length === 1 ? current.spouseIds[0] : undefined;
@@ -215,6 +223,8 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                 {generation && <span className="px-2 py-0.5 rounded-full bg-white/20">Đời thứ {generation}</span>}
                 {age && <span className="px-2 py-0.5 rounded-full bg-white/20">{age}</span>}
                 {deceased && <span className="px-2 py-0.5 rounded-full bg-black/25">Đã mất</span>}
+                {isMe && <span className="px-2 py-0.5 rounded-full bg-emerald-300 text-emerald-950">★ Bạn</span>}
+                {kin?.call && <span className="px-2 py-0.5 rounded-full bg-violet-200 text-violet-950">Bạn gọi: {kin.call}</span>}
               </div>
             </div>
           </div>
@@ -223,6 +233,7 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
             <button className={actionBtn} onClick={addChild}>＋ Thêm con</button>
             <button className={actionBtn} onClick={() => { onSetRoot(current.id); onClose(); }}>⑂ Xem nhánh</button>
             <button className={actionBtn} onClick={() => setTab('relation')}>⇄ Quan hệ với…</button>
+            {onSetMe && !isMe && <button className={actionBtn} onClick={() => onSetMe(current.id)} title="Chọn người này là bạn: app sẽ cho biết bạn gọi từng người là gì">★ Đây là tôi</button>}
             {grave && <button className={actionBtn} onClick={() => onShowOnMap(current)}>⌖ Mộ trên bản đồ</button>}
             {deceased && !grave && <button className={actionBtn} onClick={() => onMarkGrave(current)}>⌖ Đánh dấu mộ trên bản đồ</button>}
           </div>
@@ -265,6 +276,21 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                 />
                 <Fact label="Con cái" value={family.children.length > 0 ? `${family.children.length} người` : undefined} hint={family.grandchildren.length > 0 ? `${family.grandchildren.length} cháu` : undefined} />
                 <Fact label="Vợ/Chồng" value={family.spouses.length > 0 ? family.spouses.map((s) => s.name).join(', ') : undefined} />
+                {kin && (
+                  <div className="col-span-2 rounded-xl bg-violet-50 border border-violet-100 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <div className="flex-1 min-w-[12rem]">
+                      <p className="text-[11px] font-medium text-violet-700 uppercase tracking-wide">Quan hệ với bạn · {KIN_GROUPS.find((g) => g.key === kin.group)?.label} · {kin.distance} bậc</p>
+                      <p className="text-base font-semibold text-violet-950">Bạn gọi là {kin.relation}</p>
+                      <p className="text-xs text-violet-800">{splitNameNote(current.name).main} gọi bạn là {kin.reverse}</p>
+                    </div>
+                    <button
+                      onClick={() => { const path = meId && findRelationshipPath(people, meId, current.id); if (path) { onHighlightPath(path.map((s) => s.id)); onClose(); } }}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-violet-200 text-sm font-semibold text-violet-700 hover:bg-violet-100"
+                    >
+                      Đường liên hệ trên cây
+                    </button>
+                  </div>
+                )}
               </div>
 
               <Section title="Tiểu sử">
@@ -500,7 +526,18 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
               <Section title={`Xác định quan hệ giữa ${current.name} và…`}>
                 <PersonPicker people={Object.values(people) as Person[]} excludeId={current.id} onPick={(p) => setRelationTargetId(p.id)} placeholder="Gõ tên người thứ hai…" />
               </Section>
-              {relationTarget ? (
+              {relationTarget && relationTarget.id === meId ? (
+                // With the viewer as the second person, phrase it as "Bạn gọi … là".
+                <RelationshipResult
+                  people={people}
+                  personA={relationTarget}
+                  personB={current}
+                  personAIsMe
+                  findRelationship={findRelationship}
+                  onSelectPerson={goTo}
+                  onHighlightPath={(ids) => { onHighlightPath(ids); onClose(); }}
+                />
+              ) : relationTarget ? (
                 <RelationshipResult
                   people={people}
                   personA={current}

@@ -18,6 +18,7 @@ import { formatLunarDate } from '../utils/lunarCalendar';
 import { deathLunarOf, isDeceased, lifeYears } from '../utils/dates';
 import { buildFamilyGraph, NODE_HEIGHT, NODE_WIDTH } from '../utils/layout';
 import { buildConnectors } from '../utils/connectors';
+import { Kin } from '../utils/kinship';
 import TreeConnectors from './TreeConnectors';
 import FamilyNode, { FamilyNodeData, TreeExportContext } from './FamilyNode';
 import PersonAvatar from './PersonAvatar';
@@ -37,6 +38,7 @@ interface ReactFlowFamilyTreeProps {
     showSpouses: boolean;
     showAvatars: boolean;
     showGenerations: boolean;
+    showKinship?: boolean;
   };
   isLinkingActive: boolean;
   selectedLinkingId?: string;
@@ -46,6 +48,10 @@ interface ReactFlowFamilyTreeProps {
   rootGeneration: number;
   /** Position in the family (vai vế) of each person, see computeFamilyRoles. */
   roles: Record<string, string>;
+  /** The viewer ("Đây là tôi"), marked on the tree. */
+  meId?: string | null;
+  /** Everyone relative to the viewer; each card then says what the viewer calls that person. */
+  kinship?: Map<string, Kin> | null;
 }
 
 /** Lunar death date (ngày giỗ) shown on a deceased person's node. */
@@ -101,6 +107,8 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   highlightPath,
   rootGeneration,
   roles,
+  meId,
+  kinship,
 }) => {
   const { fitView, setCenter, getNodes } = useReactFlow();
   const { notify } = useDialogs();
@@ -156,9 +164,11 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
           childCount: graph.childCounts[id],
           isCollapsed: collapsed.has(id),
           role: roles[id],
+          isMe: id === meId,
+          kinCall: kinship ? (kinship.get(id)?.call ?? null) : null,
         },
       })),
-    [graph, people, roles, highlightPath, focusedId, collapsed, onNodeClick, onEdit, onDelete, onAddChild, onSetRoot, toggleCollapse, displayOptions.showAvatars, isLinkingActive, selectedLinkingId]
+    [graph, people, roles, highlightPath, focusedId, collapsed, onNodeClick, onEdit, onDelete, onAddChild, onSetRoot, toggleCollapse, displayOptions.showAvatars, isLinkingActive, selectedLinkingId, meId, kinship]
   );
 
   // One "Đời N" label per generation row, left of the leftmost card in the tree.
@@ -383,6 +393,11 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
           {collapsed.size > 0 && (
             <button onClick={() => setCollapsed(new Set())} className="px-3 py-2 rounded-lg bg-white shadow-sm border text-sm font-semibold text-gray-700 hover:bg-gray-50">
               Mở tất cả nhánh ({collapsed.size})
+            </button>
+          )}
+          {meId && graph.positions[meId] && (
+            <button onClick={() => focusPerson(people[meId])} className="px-3 py-2 rounded-lg bg-white shadow-sm border border-emerald-200 text-sm font-semibold text-emerald-700 hover:bg-emerald-50" title="Đưa cây về chỗ bạn">
+              Tôi ở đâu?
             </button>
           )}
           <button onClick={() => fitView({ padding: 0.12, duration: 400 })} className="px-3 py-2 rounded-lg bg-white shadow-sm border text-sm font-semibold text-gray-700 hover:bg-gray-50">

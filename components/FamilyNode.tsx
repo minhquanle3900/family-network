@@ -33,6 +33,10 @@ export interface FamilyNodeData {
   /** Children in the family tree; undefined for spouses who married in. */
   childCount?: number;
   isCollapsed: boolean;
+  /** This card is the viewer ("Đây là tôi"). */
+  isMe?: boolean;
+  /** What the viewer calls this person ("Bác", "Ông nội"), when the viewer is chosen. */
+  kinCall?: string | null;
 }
 
 /** True while the whole tree is being drawn into a picture: cards then always show full detail. */
@@ -57,7 +61,7 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
   const {
     person, onView, onEdit, onDelete, onAddChild, onSetRoot, onToggleCollapse,
     showAvatar, isLinkingActive, isSelectedForLinking, isHighlighted, isFocused,
-    lunarDeathLabel, childCount, isCollapsed, role,
+    lunarDeathLabel, childCount, isCollapsed, role, isMe, kinCall,
   } = data;
   const exportingTree = useContext(TreeExportContext);
   // Re-renders only when the zoom crosses the threshold, not on every zoom step.
@@ -110,6 +114,7 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
           <div className={`absolute inset-x-0 top-0 h-3 ${accent}`} />
           <p className={`text-[26px] font-bold leading-tight line-clamp-3 ${deceased ? 'text-gray-700' : 'text-gray-900'}`}>{displayName}</p>
           {years && <p className="mt-1 text-lg text-gray-500 tabular-nums">{years}</p>}
+          {(isMe || kinCall) && <p className={`mt-1 text-lg font-bold ${isMe ? 'text-emerald-700' : 'text-violet-700'}`}>{isMe ? 'Bạn' : kinCall}</p>}
         </div>
       </div>
     );
@@ -130,10 +135,16 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
 
       <div
         {...openable}
-        className={`w-[176px] rounded-xl border-2 ${ring} ${deceased ? 'bg-stone-50' : 'bg-white'} outline-none focus-visible:ring-4 focus-visible:ring-blue-400 shadow-sm hover:shadow-lg transition cursor-pointer overflow-hidden`}
+        className={`relative w-[176px] rounded-xl border-2 ${isMe && !isSelectedForLinking && !isHighlighted && !isFocused ? 'border-emerald-400 ring-4 ring-emerald-200' : ring} ${deceased ? 'bg-stone-50' : 'bg-white'} outline-none focus-visible:ring-4 focus-visible:ring-blue-400 shadow-sm hover:shadow-lg transition cursor-pointer overflow-hidden`}
         title={`${person.name} — bấm để xem hồ sơ`}
       >
         <div className={`h-1.5 ${accent}`} />
+        {/* What the viewer calls this person, top left: "Bác", "Ông nội"… */}
+        {(isMe || kinCall) && (
+          <span className={`absolute top-2.5 left-2 max-w-[60px] px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-tight ${isMe ? 'bg-emerald-100 text-emerald-800' : 'bg-violet-100 text-violet-800'}`} title={isMe ? 'Bạn' : `Bạn gọi: ${kinCall}`}>
+            {isMe ? 'Bạn' : kinCall}
+          </span>
+        )}
         <div className="px-3 pt-2.5 pb-3 flex flex-col items-center text-center">
           {showAvatar && (
             <div className="relative">

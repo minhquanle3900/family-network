@@ -35,6 +35,7 @@ Service worker chỉ đăng ký ở bản build, nên `npm run dev` không bị 
 | `utils/dates.ts`, `utils/calculateAge.ts` | Ngày đầy đủ/thiếu, nhập ngày, tuổi, còn sống/đã mất, ngày giỗ của một người |
 | `utils/lunarCalendar.ts` | Âm – dương lịch, can chi, ngày giỗ |
 | `utils/relationship.ts`, `utils/relationshipPath.ts` | Xưng hô, đường liên hệ, số đời, chọn thủy tổ |
+| `utils/kinship.ts`, `hooks/useMe.ts` | Mọi người theo quan hệ với "tôi" (nhóm, số bậc, hai chiều xưng hô); "tôi" lưu trong `localStorage` |
 | `utils/familyRoles.ts`, `utils/marriage.ts` | Vai vế tự tính, ngày cưới từng cuộc hôn nhân |
 | `utils/layout.ts` | Dựng đồ thị cây (đơn vị vợ chồng) và xếp vị trí kiểu tidy tree (tuyến tính, nghìn người vẫn tức thì) |
 | `utils/geo.ts` | Đọc tọa độ, vị trí mộ, link chỉ đường, lộ trình |
@@ -75,6 +76,7 @@ bị ghi đè: app báo lỗi và ngừng lưu.
 - Dữ liệu `localStorage` của bản cũ được chép sang IndexedDB, đọc lại khớp mới xoá bản cũ.
 - Bản không đọc được được cất ở khóa `familyTreeData.unreadable-<thời điểm>`; không cất được thì
   ngừng lưu.
+- "Tôi là ai" (`familyTreeData.me`) là tuỳ chọn của từng máy, không nằm trong dữ liệu gia phả.
 - Ngày sao lưu gần nhất và lần hoãn nhắc sao lưu nằm ở `localStorage`
   (`familyTreeData.lastBackupAt`, `familyTreeData.backupReminderSnoozedUntil`).
 

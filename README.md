@@ -10,6 +10,7 @@ lên máy chủ nào — và cài được như một ứng dụng dùng không 
 
 - **Cây gia phả** vợ chồng cùng đời, con nuôi, nhiều đời vợ; thu gọn nhánh; tải ảnh hoặc in cả cây.
 - **Xưng hô tiếng Việt** hai chiều: nội/ngoại, chú/bác/cô/cậu/dì, thím/mợ/dượng, anh/em họ theo vai vế.
+- **Họ hàng của tôi**: chọn "Đây là tôi" để biết bạn gọi từng người là gì, họ ở bên nội hay ngoại, cách mấy bậc.
 - **Ngày giỗ âm lịch** (giỗ đầu, giỗ hết, tháng nhuận), sinh nhật, mừng thọ; tải lịch `.ics`.
 - **Ngày thiếu và ước tính** (`1850`, `3/1950`, *khoảng*), người đã mất không rõ ngày, chỉ biết ngày giỗ.
 - **Mộ phần & nơi thờ tự** trên bản đồ, chỉ đường, lộ trình tảo mộ; liên hệ và nhà ở của họ hàng.
