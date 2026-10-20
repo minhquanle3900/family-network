@@ -308,6 +308,8 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
         onNodesChange={onNodesChange}
         nodeTypes={nodeTypes}
         nodesConnectable={false}
+        // Cards are focusable themselves (Enter opens the profile); no second tab stop per node.
+        nodesFocusable={false}
         nodesDraggable={false}
         minZoom={0.1}
         maxZoom={2}

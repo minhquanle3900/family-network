@@ -112,6 +112,14 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
   }, [hasMore, limit]);
 
   const livingCount = filtered.filter((p) => !isDeceased(p)).length;
+  /** Rows and cards open the profile on click, Enter or Space. */
+  const openable = (p: Person) => ({
+    tabIndex: 0,
+    onClick: () => onView(p),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onView(p); }
+    },
+  });
   const hasFilters = query || status !== 'all' || branch || gender;
   const resetFilters = () => { setQuery(''); setStatus('all'); setBranch(''); setGender(''); };
 
@@ -244,7 +252,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                   const spouses = (p.spouseIds ?? []).map((id) => getPerson(id)).filter((x): x is Person => !!x);
                   const phone = p.contact?.phones?.[0]?.number ?? p.homes?.find((h) => h.phone)?.phone;
                   return (
-                    <tr key={p.id} onClick={() => onView(p)} className={`cursor-pointer hover:bg-blue-50/50 ${deceased ? 'bg-stone-50/60' : ''}`}>
+                    <tr key={p.id} {...openable(p)} className={`cursor-pointer hover:bg-blue-50/50 outline-none focus-visible:bg-blue-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400 ${deceased ? 'bg-stone-50/60' : ''}`}>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-3 min-w-[14rem]">
                           <PersonAvatar person={p} size="md" />
@@ -300,7 +308,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                   const deceased = isDeceased(p);
                   const lunar = deathLunarOf(p);
                   return (
-                    <div key={p.id} onClick={() => onView(p)} className={`group relative rounded-xl border bg-white hover:border-blue-300 hover:shadow-md transition cursor-pointer overflow-hidden ${deceased ? 'bg-stone-50' : ''}`}>
+                    <div key={p.id} {...openable(p)} className={`group relative rounded-xl border bg-white hover:border-blue-300 hover:shadow-md transition cursor-pointer overflow-hidden outline-none focus-visible:ring-4 focus-visible:ring-blue-400 ${deceased ? 'bg-stone-50' : ''}`}>
                       <div className={`h-1 ${deceased ? 'bg-slate-400' : p.gender === Gender.Female ? 'bg-pink-500' : p.gender === Gender.Male ? 'bg-blue-500' : 'bg-gray-400'}`} />
                       <div className="p-3 flex gap-3">
                         <PersonAvatar person={p} size="lg" className="w-14! h-14!" />

@@ -53,6 +53,17 @@ const noticeFor = ({ tree, result }: InitialLoad): StorageNotice | null => {
   return { tone: 'error', message: `Không mở được gia phả đã lưu trong trình duyệt này: ${result.reason} Không cất riêng được bản gốc nên ứng dụng tạm ngừng lưu để không ghi đè lên nó. Hãy tải bản gốc về trước.`, rawKey: STORAGE_KEY };
 };
 
+/** Changes that can be undone, newest last. */
+const HISTORY_LIMIT = 30;
+
+interface HistoryEntry {
+  id: number;
+  /** What the change did, e.g. "Sửa Nguyễn Văn An". */
+  label: string;
+  /** The tree before the change. */
+  data: FamilyTreeData;
+}
+
 const SAVE_ERROR = 'Không lưu được vào trình duyệt (có thể đã đầy bộ nhớ). Thay đổi mới sẽ mất khi tải lại trang — hãy tải bản sao lưu ngay.';
 
 export const useFamilyTree = () => {
@@ -68,6 +79,9 @@ export const useFamilyTree = () => {
   const [lastBackupAt, setLastBackupAt] = useState(() => readLastBackup(webStorage));
   const [reminderSnoozed, setReminderSnoozed] = useState(false);
   const persistRequested = useRef(false);
+  const historyRef = useRef<HistoryEntry[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const nextChangeId = useRef(1);
 
   useEffect(() => {
     let active = true;
@@ -111,48 +125,75 @@ export const useFamilyTree = () => {
     }
   }, [data, saver]);
 
-  const addPerson = useCallback((personData: Omit<Person, 'id'>): string => {
-    // Generate the id outside the updater so StrictMode's double invocation yields the same person.
-    const id = newId();
-    setData(prev => ops.addPerson(prev, id, personData));
-    return id;
-  }, []);
-
-  const updatePerson = useCallback((id: string, personData: Partial<Person>) => {
-    setData(prev => ops.updatePerson(prev, id, personData));
-  }, []);
-
   /**
-   * Removes a person and every reference to them. Returns an undo function, which restores the
-   * tree as it was if nothing else changed since (returns false otherwise).
+   * Applies a change to the latest tree and keeps the tree before it for undo. Works from a ref,
+   * not a state updater, so several changes in one event see each other and StrictMode's double
+   * call of updaters cannot record a change twice. Returns the change's id (null: nothing changed).
    */
-  const deletePerson = useCallback((id: string): (() => boolean) | null => {
+  const commit = useCallback((label: string, change: (data: FamilyTreeData) => FamilyTreeData): number | null => {
     const before = dataRef.current;
-    const after = ops.removePerson(before, id);
+    const after = change(before);
     if (after === before) return null;
     dataRef.current = after;
     setData(after);
-    return () => {
-      if (dataRef.current !== after) return false;
-      dataRef.current = before;
-      setData(before);
-      return true;
-    };
+    const entry = { id: nextChangeId.current++, label, data: before };
+    historyRef.current = [...historyRef.current.slice(-(HISTORY_LIMIT - 1)), entry];
+    setHistory(historyRef.current);
+    return entry.id;
   }, []);
+
+  /**
+   * Restores the tree as it was before the latest change and returns that change's label. With
+   * `onlyChangeId`, only when that change is still the latest (e.g. the "Hoàn tác" of a delete).
+   */
+  const undo = useCallback((onlyChangeId?: number): string | null => {
+    const last = historyRef.current[historyRef.current.length - 1];
+    if (!last || (onlyChangeId !== undefined && last.id !== onlyChangeId)) return null;
+    historyRef.current = historyRef.current.slice(0, -1);
+    setHistory(historyRef.current);
+    dataRef.current = last.data;
+    setData(last.data);
+    return last.label;
+  }, []);
+
+  const nameOf = (id: string) => dataRef.current.people[id]?.name ?? 'thành viên';
+
+  /** Adds a person; with `parentOfId`, also as that person's father or mother when the slot is free. */
+  const addPerson = useCallback((personData: Omit<Person, 'id'>, options?: { parentOfId?: string }) => {
+    const id = newId();
+    let linked = false;
+    commit(`Thêm ${personData.name}`, (prev) => {
+      const added = ops.addPerson(prev, id, personData);
+      if (!options?.parentOfId) return added;
+      const withParent = ops.linkParent(added, options.parentOfId, id);
+      linked = withParent !== added;
+      return withParent;
+    });
+    return { id, linked };
+  }, [commit]);
+
+  const updatePerson = useCallback((id: string, personData: Partial<Person>) => {
+    commit(`Sửa ${nameOf(id)}`, (prev) => ops.updatePerson(prev, id, personData));
+  }, [commit]);
+
+  /** Removes a person and every reference to them; returns the change id for a targeted undo. */
+  const deletePerson = useCallback((id: string): number | null => (
+    commit(`Xoá ${nameOf(id)}`, (prev) => ops.removePerson(prev, id))
+  ), [commit]);
 
   const addPlace = useCallback((placeData: Omit<Place, 'id'>): string => {
     const id = newId('p-');
-    setData(prev => ops.addPlace(prev, id, placeData));
+    commit(`Thêm địa điểm ${placeData.name}`, (prev) => ops.addPlace(prev, id, placeData));
     return id;
-  }, []);
+  }, [commit]);
 
   const updatePlace = useCallback((id: string, placeData: Partial<Place>) => {
-    setData(prev => ops.updatePlace(prev, id, placeData));
-  }, []);
+    commit(`Sửa địa điểm ${dataRef.current.places[id]?.name ?? ''}`.trim(), (prev) => ops.updatePlace(prev, id, placeData));
+  }, [commit]);
 
   const deletePlace = useCallback((id: string) => {
-    setData(prev => ops.removePlace(prev, id));
-  }, []);
+    commit(`Xoá địa điểm ${dataRef.current.places[id]?.name ?? ''}`.trim(), (prev) => ops.removePlace(prev, id));
+  }, [commit]);
 
   const getPerson = useCallback((id: string | undefined): Person | undefined => {
     return id ? people[id] : undefined;
@@ -186,22 +227,22 @@ export const useFamilyTree = () => {
   );
 
   const setGraveLocation = useCallback((personId: string, location: LatLng | undefined) => {
-    setData(prev => ops.setGraveLocation(prev, personId, location));
-  }, []);
+    commit(`Vị trí mộ của ${nameOf(personId)}`, (prev) => ops.setGraveLocation(prev, personId, location));
+  }, [commit]);
 
   /** Fills in sample graves/places for deceased people without a position (see applySampleBurials). */
   const loadSampleBurials = useCallback((): SampleBurialResult => {
-    // Computed from the current snapshot so the caller can report counts synchronously.
-    const result = applySampleBurials(data);
-    setData(result.data);
+    // Computed from the current tree so the caller can report counts synchronously.
+    const result = applySampleBurials(dataRef.current);
+    commit('Thêm vị trí mộ mẫu', () => result.data);
     return result;
-  }, [data]);
+  }, [commit]);
 
   /** Replaces the whole tree, e.g. when restoring a backup or importing GEDCOM. */
-  const replaceData = useCallback((next: FamilyTreeData) => setData(next), []);
-  const loadSampleData = useCallback(() => setData(createSampleData()), []);
+  const replaceData = useCallback((next: FamilyTreeData) => { commit('Nhập dữ liệu', () => next); }, [commit]);
+  const loadSampleData = useCallback(() => { commit('Mở gia phả mẫu', () => createSampleData()); }, [commit]);
   /** Clears everything (after the user confirmed), e.g. to leave the sample family. */
-  const startEmpty = useCallback(() => setData(ops.EMPTY_DATA), []);
+  const startEmpty = useCallback(() => { commit('Xoá gia phả mẫu', () => ops.EMPTY_DATA); }, [commit]);
 
   /** The raw text of a saved copy, e.g. the unreadable one that was set aside. */
   const readStoredCopy = useCallback(async (key: string) => (await load?.tree?.store.get(key)) ?? null, [load]);
@@ -233,6 +274,7 @@ export const useFamilyTree = () => {
     addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship,
     addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials,
     replaceData, loadSampleData, startEmpty,
+    undo, canUndo: history.length > 0, undoLabel: history[history.length - 1]?.label ?? null,
     storageError, storageNotice, dismissStorageNotice, readStoredCopy,
     lastBackupAt, markBackedUp, backupReminder, snoozeBackup,
   };

@@ -87,13 +87,24 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
         ? 'border-dashed border-purple-300 hover:border-purple-500'
         : 'border-gray-200 hover:border-blue-300';
 
+  // The card opens the profile on click, Enter or Space (Tab moves between cards).
+  const openable = {
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': `${person.name}${years ? `, ${years}` : ''}`,
+    onClick: () => onView(person),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onView(person); }
+    },
+  } as const;
+
   // Zoomed far out: big name and years only, a fraction of the elements of a full card.
   if (zoomedOut && !exportingTree) {
     return (
       <div className="relative">
         <div
-          onClick={() => onView(person)}
-          className={`relative w-[176px] h-[170px] rounded-xl border-2 ${ring} ${deceased ? 'bg-stone-100' : 'bg-white'} flex flex-col items-center justify-center px-2 text-center cursor-pointer overflow-hidden`}
+          {...openable}
+          className={`relative w-[176px] h-[170px] rounded-xl border-2 ${ring} ${deceased ? 'bg-stone-100' : 'bg-white'} outline-none focus-visible:ring-4 focus-visible:ring-blue-400 flex flex-col items-center justify-center px-2 text-center cursor-pointer overflow-hidden`}
           title={person.name}
         >
           <div className={`absolute inset-x-0 top-0 h-3 ${accent}`} />
@@ -118,8 +129,8 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
       )}
 
       <div
-        onClick={() => onView(person)}
-        className={`w-[176px] rounded-xl border-2 ${ring} ${deceased ? 'bg-stone-50' : 'bg-white'} shadow-sm hover:shadow-lg transition cursor-pointer overflow-hidden`}
+        {...openable}
+        className={`w-[176px] rounded-xl border-2 ${ring} ${deceased ? 'bg-stone-50' : 'bg-white'} outline-none focus-visible:ring-4 focus-visible:ring-blue-400 shadow-sm hover:shadow-lg transition cursor-pointer overflow-hidden`}
         title={`${person.name} — bấm để xem hồ sơ`}
       >
         <div className={`h-1.5 ${accent}`} />

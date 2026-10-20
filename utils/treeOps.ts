@@ -1,4 +1,4 @@
-import { FamilyTreeData, LatLng, People, Person, Place } from '../types';
+import { FamilyTreeData, Gender, LatLng, People, Person, Place } from '../types';
 import { pickRootId } from './relationshipPath';
 
 /**
@@ -68,6 +68,18 @@ export const updatePerson = (data: FamilyTreeData, id: string, changes: Partial<
   const people = { ...data.people, [id]: { ...previous, ...changes, id } };
   syncSpouses(people, id, previous.spouseIds || []);
   return withFounderOnTop({ ...data, people });
+};
+
+/**
+ * Makes `parentId` the father or (for a woman) the mother of `childId`, unless that parent is
+ * already set: an existing parent is never replaced. Returns `data` unchanged then.
+ */
+export const linkParent = (data: FamilyTreeData, childId: string, parentId: string): FamilyTreeData => {
+  const child = data.people[childId];
+  const parent = data.people[parentId];
+  if (!child || !parent) return data;
+  const field = parent.gender === Gender.Female ? 'motherId' : 'fatherId';
+  return child[field] ? data : updatePerson(data, childId, { [field]: parentId });
 };
 
 /** Removes a person and every reference to them. */

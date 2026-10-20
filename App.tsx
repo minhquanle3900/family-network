@@ -26,6 +26,7 @@ import { getGenerations } from './utils/relationshipPath';
 import { computeFamilyRoles } from './utils/familyRoles';
 import MapIcon from './components/icons/MapIcon';
 import WelcomeScreen from './components/WelcomeScreen';
+import UndoIcon from './components/icons/UndoIcon';
 import { lifeYears } from './utils/dates';
 import { registerServiceWorker } from './utils/pwa';
 
@@ -49,6 +50,7 @@ const App: React.FC = () => {
     addPerson, updatePerson, deletePerson, getPerson, getBranchFounders, findRelationship,
     addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials,
     replaceData, loadSampleData, startEmpty,
+    undo, canUndo, undoLabel,
     storageError, storageNotice, dismissStorageNotice, readStoredCopy,
     lastBackupAt, markBackedUp, backupReminder, snoozeBackup,
   } = useFamilyTree();
@@ -274,18 +276,33 @@ const App: React.FC = () => {
     if ('id' in personData) {
       updatePerson(personData.id, personData);
     } else {
-      const id = addPerson(personData);
       // A new father or mother: the gender chosen in the form decides which link it fills,
-      // and an existing parent is never replaced.
-      const child = parentOf && people[parentOf.child.id];
-      if (child) {
-        const asMother = personData.gender === Gender.Female;
-        if (asMother ? !child.motherId : !child.fatherId) updatePerson(child.id, asMother ? { motherId: id } : { fatherId: id });
-        else notify({ message: `${child.name} đã có ${asMother ? 'mẹ' : 'cha'}; người mới chưa được nối.`, tone: 'info' });
+      // and an existing parent is never replaced. One change, so one undo.
+      const { linked } = addPerson(personData, parentOf ? { parentOfId: parentOf.child.id } : undefined);
+      if (parentOf && !linked) {
+        notify({ message: `${parentOf.child.name} đã có ${personData.gender === Gender.Female ? 'mẹ' : 'cha'}; người mới chưa được nối.`, tone: 'info' });
       }
     }
     handleCloseModals();
-  }, [addPerson, updatePerson, handleCloseModals, parentOf, people, notify]);
+  }, [addPerson, updatePerson, handleCloseModals, parentOf, notify]);
+
+  const handleUndo = useCallback(() => {
+    const label = undo();
+    if (label) notify({ message: `Đã hoàn tác: ${label}`, tone: 'success' });
+  }, [undo, notify]);
+
+  // Ctrl+Z / ⌘Z undoes the last change, except while typing or with a dialog open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      handleUndo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleUndo]);
   
   const handleDelete = useCallback(async (id: string) => {
     const person = people[id];
@@ -297,19 +314,19 @@ const App: React.FC = () => {
       tone: 'danger',
     });
     if (!ok) return;
-    const undo = deletePerson(id);
+    const changeId = deletePerson(id);
     handleCloseModals();
     notify({
       message: `Đã xoá ${name}.`,
       tone: 'success',
-      action: undo ? {
+      action: changeId !== null ? {
         label: 'Hoàn tác',
-        onClick: () => notify(undo()
+        onClick: () => notify(undo(changeId)
           ? { message: `Đã khôi phục ${name}.`, tone: 'success' }
-          : { message: 'Không hoàn tác được', detail: 'Gia phả đã thay đổi sau khi xoá.', tone: 'error' }),
+          : { message: 'Không hoàn tác được', detail: 'Gia phả đã thay đổi sau khi xoá; dùng nút ↶ để hoàn tác lần lượt.', tone: 'error' }),
       } : undefined,
     });
-  }, [people, confirm, notify, deletePerson, handleCloseModals]);
+  }, [people, confirm, notify, deletePerson, undo, handleCloseModals]);
 
   const handleDisplayOptionChange = useCallback((option: keyof typeof displayOptions) => {
     setDisplayOptions(prev => ({
@@ -513,6 +530,16 @@ const App: React.FC = () => {
               </div>
             )}
           </div>
+
+          <button
+            onClick={handleUndo}
+            disabled={!canUndo}
+            className="p-2.5 rounded-xl text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition"
+            title={undoLabel ? `Hoàn tác: ${undoLabel} (Ctrl+Z)` : 'Chưa có thay đổi để hoàn tác'}
+            aria-label={undoLabel ? `Hoàn tác: ${undoLabel}` : 'Hoàn tác'}
+          >
+            <UndoIcon className="w-5 h-5" />
+          </button>
 
           <div className="relative" ref={dataMenuRef}>
             <button

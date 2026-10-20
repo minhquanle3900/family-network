@@ -112,7 +112,9 @@ giỗ), con cái (kèm mã), mộ phần, nơi thờ và tiểu sử. Dâu, rể
   lưu định kỳ** (nút tải xuống trên thanh trên cùng → *Tải bản sao lưu*); app nhắc khi gia phả có từ 5
   người mà chưa sao lưu hoặc đã hơn 30 ngày.
 - Mở trên máy khác: tải bản sao lưu ở máy cũ, *Khôi phục từ bản sao lưu* ở máy mới.
-- Xoá thành viên có nút *Hoàn tác* trong vài giây sau khi xoá.
+- **Hoàn tác**: nút ↶ trên thanh trên cùng (hoặc Ctrl+Z / ⌘Z khi không gõ chữ) hoàn tác lần lượt tới 30
+  thay đổi gần nhất — sửa, thêm, xoá, nhập dữ liệu… Thêm cha/mẹ từ hồ sơ là một thay đổi. Xoá thành
+  viên còn có nút *Hoàn tác* ngay trong thông báo.
 - Dữ liệu hỏng không bao giờ bị xoá: bản gốc được cất riêng và có nút *Tải bản gốc*.
 - **GEDCOM 5.5.1**: xuất/nhập để trao đổi với phần mềm gia phả khác. Tệp do app xuất mang đủ dữ liệu
   của app (danh sách thẻ ở [phat-trien.md](phat-trien.md#gedcom)).
@@ -125,7 +127,8 @@ app báo *Đã có phiên bản mới* với nút *Tải lại*.
 
 ## Giao diện
 
-Thanh trên cùng gồm các trang, ô tìm người, menu dữ liệu và nút thêm thành viên; trên điện thoại các
+Thanh trên cùng gồm các trang, ô tìm người, nút hoàn tác, menu dữ liệu và nút thêm thành viên; trên điện thoại các
 trang chuyển xuống thanh điều hướng dưới cùng. Mọi hộp thoại dùng chung một khung (giữa màn hình trên
 máy tính, trượt từ dưới lên trên điện thoại; Esc hoặc bấm nền để đóng); xác nhận xoá và thông báo hiển
-thị trong app thay cho hộp thoại của trình duyệt.
+thị trong app thay cho hộp thoại của trình duyệt. Dùng được bằng bàn phím: Tab tới thẻ trên cây hoặc dòng
+trong danh sách, Enter để mở hồ sơ.

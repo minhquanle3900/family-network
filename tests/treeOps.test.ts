@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Gender, PlaceKind } from '../types';
-import { addPerson, addPlace, EMPTY_DATA, removePerson, removePlace, setGraveLocation, topAncestor, updatePerson, updatePlace } from '../utils/treeOps';
+import { addPerson, addPlace, EMPTY_DATA, linkParent, removePerson, removePlace, setGraveLocation, topAncestor, updatePerson, updatePlace } from '../utils/treeOps';
 import { newId } from '../utils/id';
 import { familyData } from './fixtures';
 
@@ -22,6 +22,21 @@ describe('addPerson', () => {
     expect(data.rootId).toBe('ong');
     data = updatePerson(data, 'ong', { fatherId: 'cuTo' });
     expect(data.rootId).toBe('cuTo');
+  });
+});
+
+describe('linkParent', () => {
+  it('fills the father or mother slot by the parent’s gender, never replacing one', () => {
+    let data = addPerson(familyData(), 'ongCo', { name: 'Ông Cố', gender: Gender.Male });
+    data = addPerson(data, 'baCo', { name: 'Bà Cố', gender: Gender.Female });
+    data = linkParent(data, 'ong', 'ongCo');
+    expect(data.people.ong.fatherId).toBe('ongCo');
+    expect(data.rootId).toBe('ongCo');
+    data = linkParent(data, 'ong', 'baCo');
+    expect(data.people.ong.motherId).toBe('baCo');
+    // Cha already has a father (ong): nothing changes.
+    const before = data;
+    expect(linkParent(before, 'cha', 'ongCo')).toBe(before);
   });
 });
 
