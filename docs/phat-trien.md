@@ -36,7 +36,7 @@ Service worker chỉ đăng ký ở bản build, nên `npm run dev` không bị 
 | `utils/lunarCalendar.ts` | Âm – dương lịch, can chi, ngày giỗ |
 | `utils/relationship.ts`, `utils/relationshipPath.ts` | Xưng hô, đường liên hệ, số đời, chọn thủy tổ |
 | `utils/familyRoles.ts`, `utils/marriage.ts` | Vai vế tự tính, ngày cưới từng cuộc hôn nhân |
-| `utils/layout.ts` | Dựng đồ thị cây (đơn vị vợ chồng) và xếp vị trí bằng dagre |
+| `utils/layout.ts` | Dựng đồ thị cây (đơn vị vợ chồng) và xếp vị trí kiểu tidy tree (tuyến tính, nghìn người vẫn tức thì) |
 | `utils/geo.ts` | Đọc tọa độ, vị trí mộ, link chỉ đường, lộ trình |
 | `utils/treeImage.ts` | Ảnh PNG toàn cây, in cây (tải khi dùng) |
 | `utils/pwa.ts`, `pwa/service-worker.js` | Đăng ký service worker, chạy offline, báo bản mới |
@@ -92,6 +92,21 @@ Xuất rồi nhập lại không mất dữ liệu (có kiểm thử với toàn
 
 Tệp từ phần mềm khác: ngày `EST/CAL/BEF/AFT` đọc thành ngày ước tính; khoảng (`BET … AND …`) và lịch
 khác được giữ trong tiểu sử thay vì đoán; mỗi tên `PLAC` của mộ thành một khu mộ.
+
+## Hiệu năng
+
+App được đo với gia phả 1.500 và 3.000 người (bản build): mở trang Cây ~0,1 giây, lưu một thay đổi
+~0,05–0,1 giây. Những điều giữ cho nó nhanh — đừng phá khi sửa:
+
+- Thuật toán trên cây là tuyến tính: dùng `childrenIndex()` (`utils/relationshipPath.ts`) thay vì lọc
+  toàn bộ danh sách cho mỗi người; bố cục cây (`utils/layout.ts`) là tidy tree tự viết, không dùng dagre.
+  `tests/largeTree.test.ts` kiểm với 6.000 người.
+- Cây chỉ dựng thẻ đang trong khung nhìn (`onlyRenderVisibleElements`); mọi node khai báo sẵn
+  `width`/`height`, nếu không React Flow vẫn dựng mọi thẻ chưa đo. Khi thu nhỏ dưới 0,45 thẻ chỉ còn
+  tên và năm. Đường nối vẽ trong một lớp SVG (`utils/connectors.ts`) nên luôn hiện đủ.
+- Cây lớn mở ở mức phóng đọc được quanh thủy tổ, không "vừa khung" (vừa khung = mọi thẻ lọt khung).
+- Danh sách và dòng thời gian hiện theo trang (150/200 mục, thêm khi cuộn); các trang được `memo`
+  để mở/đóng hộp thoại không vẽ lại cả trang. Ô chọn người trong form là ô tìm theo tên.
 
 ## Kiểm thử
 

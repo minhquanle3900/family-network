@@ -31,7 +31,7 @@ Lần đầu mở (hoặc khi gia phả trống) app hỏi cách bắt đầu:
 
 ## Cây gia phả
 
-- React Flow + dagre: vợ chồng đứng cạnh nhau cùng đời (chồng bên trái), con nuôi nối bằng nét đứt
+- React Flow: vợ chồng đứng cạnh nhau cùng đời (chồng bên trái), con nuôi nối bằng nét đứt
   xanh, hôn nhân giữa hai chi được nối; xem toàn bộ, theo chi hoặc cây con của bất kỳ ai.
 - Thẻ người: tên lớn, vai vế chữ nghiêng, năm sinh – mất, tuổi / hưởng thọ, ngày giỗ âm lịch; nhãn
   *Đời N* bên trái; thu gọn/mở từng nhánh; tìm và nhảy tới một người; toàn màn hình.

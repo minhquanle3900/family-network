@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { Person, Places } from '../types';
 import PersonAvatar from './PersonAvatar';
 import { getWeddingDate } from '../utils/marriage';
@@ -334,4 +334,5 @@ const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, get
   );
 };
 
-export default UpcomingEventsView;
+// Memoised: dialogs opening and closing re-render App, not this whole page.
+export default memo(UpcomingEventsView);

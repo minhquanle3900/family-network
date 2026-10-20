@@ -43,12 +43,7 @@ export const findRelationshipPath = (people: People, fromId: string, toId: strin
   if (!people[fromId] || !people[toId]) return null;
   if (fromId === toId) return [{ id: fromId }];
 
-  const childrenOf = new Map<string, string[]>();
-  (Object.values(people) as Person[]).forEach((c) => {
-    [c.fatherId, c.motherId, c.adoptiveFatherId, c.adoptiveMotherId].forEach((parentId) => {
-      if (parentId && people[parentId]) childrenOf.set(parentId, [...new Set([...(childrenOf.get(parentId) ?? []), c.id])]);
-    });
-  });
+  const childrenOf = childrenIndex(people);
 
   // Dijkstra over family links. A marriage costs slightly more than a parent/child link, so
   // among equally short chains the one through blood relatives (common ancestors) wins.
@@ -78,23 +73,31 @@ export const findRelationshipPath = (people: People, fromId: string, toId: strin
   return steps;
 };
 
+/** Children of every person (by birth or adoption), built once rather than scanning everyone per person. */
+export const childrenIndex = (people: People): Map<string, string[]> => {
+  const index = new Map<string, string[]>();
+  (Object.values(people) as Person[]).forEach((c) => {
+    new Set([c.fatherId, c.motherId, c.adoptiveFatherId, c.adoptiveMotherId]).forEach((parentId) => {
+      if (!parentId || !people[parentId]) return;
+      const list = index.get(parentId);
+      if (list) list.push(c.id); else index.set(parentId, [c.id]);
+    });
+  });
+  return index;
+};
+
 /** Generation number of everyone reachable from the root (root = 1); spouses share their partner's. */
 export const getGenerations = (people: People, rootId: string | null): Map<string, number> => {
   const gen = new Map<string, number>();
   if (!rootId || !people[rootId]) return gen;
-  const list = Object.values(people) as Person[];
+  const children = childrenIndex(people);
   const queue = [rootId];
   gen.set(rootId, 1);
-  while (queue.length > 0) {
-    const id = queue.shift()!;
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head];
     const g = gen.get(id)!;
     people[id]?.spouseIds?.forEach((s) => { if (people[s] && !gen.has(s)) { gen.set(s, g); queue.push(s); } });
-    list.forEach((c) => {
-      if ([c.fatherId, c.motherId, c.adoptiveFatherId, c.adoptiveMotherId].includes(id) && !gen.has(c.id)) {
-        gen.set(c.id, g + 1);
-        queue.push(c.id);
-      }
-    });
+    children.get(id)?.forEach((c) => { if (!gen.has(c)) { gen.set(c, g + 1); queue.push(c); } });
   }
   return gen;
 };
@@ -102,16 +105,12 @@ export const getGenerations = (people: People, rootId: string | null): Map<strin
 /** The parentless person with the most descendants: the most likely clan founder. */
 export const pickRootId = (people: People): string | null => {
   const list = Object.values(people) as Person[];
-  const kids = new Map<string, string[]>();
-  list.forEach((p) => {
-    [p.fatherId, p.motherId, p.adoptiveFatherId, p.adoptiveMotherId].forEach((parentId) => {
-      if (parentId) kids.set(parentId, [...(kids.get(parentId) ?? []), p.id]);
-    });
-  });
+  const kids = childrenIndex(people);
   const countDescendants = (id: string): number => {
     const seen = new Set<string>();
-    const queue = [id];
-    while (queue.length > 0) (kids.get(queue.shift()!) ?? []).forEach((k) => { if (!seen.has(k)) { seen.add(k); queue.push(k); } });
+    for (let head = 0, queue = [id]; head < queue.length; head++) {
+      kids.get(queue[head])?.forEach((k) => { if (!seen.has(k)) { seen.add(k); queue.push(k); } });
+    }
     return seen.size;
   };
   let best: string | null = null;

@@ -80,3 +80,15 @@ body {
 /* Horizontally scrolling tab/chip rows: keep them swipeable without a visible scrollbar. */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Relationship path on the tree: a moving dash along the highlighted lines. */
+.tree-line-highlight {
+  stroke-dasharray: 10 6;
+  animation: tree-line-dash 0.8s linear infinite;
+}
+@keyframes tree-line-dash {
+  to { stroke-dashoffset: -16; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-line-highlight { animation: none; stroke-dasharray: none; }
+}

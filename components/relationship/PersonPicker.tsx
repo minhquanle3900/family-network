@@ -3,27 +3,44 @@ import { Person } from '../../types';
 import PersonAvatar from '../PersonAvatar';
 import { lifeYears } from '../../utils/dates';
 
-const normalize = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+export const normalizeName = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
 
 interface PersonPickerProps {
   people: Person[];
   excludeId?: string;
   placeholder?: string;
   onPick: (person: Person) => void;
+  autoFocus?: boolean;
+  /** Called on Escape, e.g. to close the picker again. */
+  onCancel?: () => void;
+  /** Accessible name when it differs from the placeholder. */
+  ariaLabel?: string;
 }
 
+const MAX_RESULTS = 8;
+
 /** Accent-insensitive search box that picks one person (↑/↓ and Enter work). */
-const PersonPicker: React.FC<PersonPickerProps> = ({ people, excludeId, placeholder = 'Gõ tên để tìm…', onPick }) => {
+const PersonPicker: React.FC<PersonPickerProps> = ({ people, excludeId, placeholder = 'Gõ tên để tìm…', onPick, autoFocus, onCancel, ariaLabel }) => {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
 
+  // Folded names computed once per list, not on every keystroke and comparison.
+  const index = useMemo(() => people.map((person) => ({ person, name: normalizeName(person.name) })), [people]);
+
   const results = useMemo(() => {
-    const q = normalize(query.trim());
-    return people
-      .filter((p) => p.id !== excludeId && (!q || normalize(p.name).includes(q)))
-      .sort((a, b) => (normalize(a.name).startsWith(q) ? 0 : 1) - (normalize(b.name).startsWith(q) ? 0 : 1))
-      .slice(0, 8);
-  }, [people, excludeId, query]);
+    const q = normalizeName(query.trim());
+    if (!q) return [];
+    const starts: Person[] = [];
+    const contains: Person[] = [];
+    for (const { person, name } of index) {
+      if (person.id === excludeId) continue;
+      // Matching the start of the given name or of any word ranks first.
+      if (name.startsWith(q) || name.includes(` ${q}`)) starts.push(person);
+      else if (name.includes(q)) contains.push(person);
+      if (starts.length >= MAX_RESULTS) break;
+    }
+    return [...starts, ...contains].slice(0, MAX_RESULTS);
+  }, [index, excludeId, query]);
 
   const pick = (person: Person) => {
     onPick(person);
@@ -36,18 +53,20 @@ const PersonPicker: React.FC<PersonPickerProps> = ({ people, excludeId, placehol
       <input
         type="search"
         value={query}
+        autoFocus={autoFocus}
         onChange={(e) => { setQuery(e.target.value); setActive(0); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, results.length - 1)); }
           if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
-          if (e.key === 'Enter' && results[active]) { e.preventDefault(); pick(results[active]); }
+          if (e.key === 'Enter') { e.preventDefault(); if (results[active]) pick(results[active]); }
+          if (e.key === 'Escape' && onCancel) { e.preventDefault(); e.stopPropagation(); onCancel(); }
         }}
         placeholder={placeholder}
-        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50"
-        aria-label={placeholder}
+        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50"
+        aria-label={ariaLabel ?? placeholder}
       />
       {query && (
-        <ul className="absolute z-10 mt-1 w-full bg-white rounded-lg shadow-lg border max-h-72 overflow-auto" role="listbox">
+        <ul className="absolute z-20 mt-1 w-full bg-white rounded-lg shadow-lg border max-h-72 overflow-auto" role="listbox">
           {results.length === 0 && <li className="px-3 py-2 text-sm text-gray-500">Không tìm thấy.</li>}
           {results.map((p, i) => (
             <li key={p.id} role="option" aria-selected={i === active}>

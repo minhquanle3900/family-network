@@ -42,9 +42,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // Keep React Flow / dagre in their own cacheable chunk.
+        // Keep React Flow in its own cacheable chunk.
         manualChunks: {
-          flow: ['reactflow', 'dagre'],
+          flow: ['reactflow'],
         },
       },
     },

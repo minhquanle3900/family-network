@@ -10,6 +10,8 @@ import { getWeddingDate } from '../utils/marriage';
 import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
 import { isDefinitelyBefore, isFullDate, isRecordedDeceased } from '../utils/dates';
 import DateInput from './DateInput';
+import PersonPicker from './relationship/PersonPicker';
+import PersonSelect from './relationship/PersonSelect';
 import { resizeImageToDataUrl } from '../utils/image';
 
 interface MemberFormModalProps {
@@ -82,6 +84,7 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
   }, [initialData, defaultParentIds, parentOf, isOpen]);
 
   const peopleList = useMemo(() => Object.values(people) as Person[], [people]);
+  const getPerson = (id: string) => people[id];
   // A person's own descendants can never be their parent.
   const excludedParents = useMemo(() => {
     if (!initialData) return new Set<string>();
@@ -334,36 +337,10 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
             )}
             <FormSection id="family" title="Gia đình" hint="Cha mẹ ruột, cha mẹ nuôi, vợ/chồng và ngày cưới" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Cha (ruột)</label>
-                <select name="fatherId" value={formData.fatherId || ''} onChange={handleChange} className={inputStyle}>
-                  <option value="">Không rõ</option>
-                  {males.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Mẹ (ruột)</label>
-                <select name="motherId" value={formData.motherId || ''} onChange={handleChange} className={inputStyle}>
-                  <option value="">Không rõ</option>
-                  {females.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Cha (nuôi)</label>
-                <select name="adoptiveFatherId" value={formData.adoptiveFatherId || ''} onChange={handleChange} className={inputStyle}>
-                  <option value="">Không có</option>
-                  {males.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Mẹ (nuôi)</label>
-                <select name="adoptiveMotherId" value={formData.adoptiveMotherId || ''} onChange={handleChange} className={inputStyle}>
-                  <option value="">Không có</option>
-                  {females.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
+              <PersonSelect label="Cha (ruột)" value={formData.fatherId} candidates={males} emptyText="Không rõ" getPerson={getPerson} onChange={(fatherId) => setFormData(prev => ({ ...prev, fatherId }))} />
+              <PersonSelect label="Mẹ (ruột)" value={formData.motherId} candidates={females} emptyText="Không rõ" getPerson={getPerson} onChange={(motherId) => setFormData(prev => ({ ...prev, motherId }))} />
+              <PersonSelect label="Cha (nuôi)" value={formData.adoptiveFatherId} candidates={males} emptyText="Không có" getPerson={getPerson} onChange={(adoptiveFatherId) => setFormData(prev => ({ ...prev, adoptiveFatherId }))} />
+              <PersonSelect label="Mẹ (nuôi)" value={formData.adoptiveMotherId} candidates={females} emptyText="Không có" getPerson={getPerson} onChange={(adoptiveMotherId) => setFormData(prev => ({ ...prev, adoptiveMotherId }))} />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700">Vợ/Chồng</label>
@@ -389,10 +366,9 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
                   ))}
                 </ul>
               )}
-              <select value="" onChange={(e) => addSpouse(e.target.value)} className={inputStyle} aria-label="Thêm vợ/chồng">
-                <option value="">+ Thêm vợ/chồng…</option>
-                {potentialSpouses.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
+              <div className="mt-1">
+                <PersonPicker people={potentialSpouses} placeholder="+ Thêm vợ/chồng — gõ tên để chọn" ariaLabel="Thêm vợ/chồng" onPick={(p) => addSpouse(p.id)} />
+              </div>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700">Tiểu sử</label>

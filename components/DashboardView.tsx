@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { Gender, Person, Places } from '../types';
 import { calculateAge, describeLifespan } from '../utils/calculateAge';
 import { dateYear, isDeceased } from '../utils/dates';
@@ -335,4 +335,5 @@ const DashboardView: React.FC<DashboardViewProps> = ({ peopleList, getPerson, on
   );
 };
 
-export default DashboardView;
+// Memoised: dialogs opening and closing re-render App, not this whole page.
+export default memo(DashboardView);

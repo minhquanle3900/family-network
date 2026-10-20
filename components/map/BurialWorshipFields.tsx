@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { BurialInfo, GraveType, Person, Place, PlaceKind, Places, WorshipInfo } from '../../types';
 import LazyLocationPicker from './LazyLocationPicker';
 import { resizeImageToDataUrl } from '../../utils/image';
@@ -6,6 +6,7 @@ import { useDialogs } from '../ui/DialogProvider';
 import PlaceFormModal from './PlaceFormModal';
 import DateInput from '../DateInput';
 import { isDeceased } from '../../utils/dates';
+import PersonSelect from '../relationship/PersonSelect';
 
 interface BurialWorshipFieldsProps {
   burial?: BurialInfo;
@@ -33,6 +34,7 @@ const BurialWorshipFields: React.FC<BurialWorshipFieldsProps> = ({
   const { notify } = useDialogs();
   const cemeteries = (Object.values(places) as Place[]).filter((p) => p.kind === PlaceKind.Cemetery);
   const worshipPlaces = (Object.values(places) as Place[]).filter((p) => p.kind === PlaceKind.Worship);
+  const living = useMemo(() => peopleList.filter((p) => !isDeceased(p)), [peopleList]);
   const cemetery = burial.placeId ? places[burial.placeId] : undefined;
 
   const setBurial = <K extends keyof BurialInfo>(key: K, value: BurialInfo[K]) => onBurialChange(compact({ ...burial, [key]: value }));
@@ -119,13 +121,14 @@ const BurialWorshipFields: React.FC<BurialWorshipFieldsProps> = ({
           <label className="block text-sm font-medium text-gray-700">Nơi thờ</label>
           {placeSelect(PlaceKind.Worship, worship.placeId, worshipPlaces, (id) => setWorship('placeId', id), 'Chưa chọn')}
         </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Người giữ hương hỏa</label>
-          <select value={worship.caretakerId ?? ''} onChange={(e) => setWorship('caretakerId', e.target.value || undefined)} className={inputStyle}>
-            <option value="">Chưa chọn</option>
-            {peopleList.filter((p) => !isDeceased(p)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </div>
+        <PersonSelect
+          label="Người giữ hương hỏa"
+          value={worship.caretakerId}
+          candidates={living}
+          emptyText="Chưa chọn"
+          getPerson={(id) => peopleList.find((p) => p.id === id)}
+          onChange={(id) => setWorship('caretakerId', id)}
+        />
         <div>
           <label className="block text-sm font-medium text-gray-700">Ghi chú thờ tự</label>
           <textarea value={worship.notes ?? ''} onChange={(e) => setWorship('notes', e.target.value)} rows={2} placeholder="Vị trí bài vị, di ảnh, lễ vật giỗ…" className={inputStyle} />

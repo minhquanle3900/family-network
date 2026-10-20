@@ -214,18 +214,28 @@ export const isoToLunar = (value?: string): LunarDate | null => {
  * kept in the regular (non-leap) month, and a day 30 falls back to day 29 when that month
  * only has 29 days — the usual custom for giỗ.
  */
+// Many people share a giỗ day; each (day, month, year) is converted once. Times, not Dates,
+// so callers cannot change a cached value.
+const anniversaryCache = new Map<string, number | null>();
+
 export const lunarAnniversaryInYear = (lunar: LunarDate, lunarYear: number): Date | null => {
-  const candidates = lunar.day === 30 ? [30, 29] : [lunar.day];
-  for (const day of candidates) {
-    const solar = lunarToSolar({ day, month: lunar.month, year: lunarYear, isLeapMonth: false });
-    if (!solar) return null;
-    // Converting back catches a day 30 that overflowed into the next month.
-    const check = solarToLunar(solar);
-    if (check.day === day && check.month === lunar.month && !check.isLeapMonth) {
-      return new Date(solar.year, solar.month - 1, solar.day);
+  const key = `${lunar.day}/${lunar.month}/${lunarYear}`;
+  if (!anniversaryCache.has(key)) {
+    let time: number | null = null;
+    for (const day of lunar.day === 30 ? [30, 29] : [lunar.day]) {
+      const solar = lunarToSolar({ day, month: lunar.month, year: lunarYear, isLeapMonth: false });
+      if (!solar) break;
+      // Converting back catches a day 30 that overflowed into the next month.
+      const check = solarToLunar(solar);
+      if (check.day === day && check.month === lunar.month && !check.isLeapMonth) {
+        time = new Date(solar.year, solar.month - 1, solar.day).getTime();
+        break;
+      }
     }
+    anniversaryCache.set(key, time);
   }
-  return null;
+  const time = anniversaryCache.get(key)!;
+  return time === null ? null : new Date(time);
 };
 
 export interface Anniversary<Years extends number | null = number | null> {

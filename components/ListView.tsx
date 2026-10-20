@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Gender, Person } from '../types';
 import PersonAvatar from './PersonAvatar';
 import PencilIcon from './icons/PencilIcon';
@@ -30,6 +30,9 @@ type Layout = 'table' | 'cards';
 const fold = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
 const years = (p: Person) => lifeYears(p) || '?';
 const shortName = (p: Person) => splitNameNote(p.name).main;
+
+/** Rows rendered at first and added each time the end of the list scrolls into view. */
+const PAGE_SIZE = 150;
 
 const SORTS: Record<SortKey, string> = { generation: 'Theo đời', name: 'Theo tên', birth: 'Theo năm sinh', branch: 'Theo chi' };
 
@@ -74,7 +77,8 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
     const map = new Map<string, Person[]>();
     sorted.forEach((p) => {
       const key = groupBy === 'generation' ? String(gen(p)) : p.branch ?? '';
-      map.set(key, [...(map.get(key) ?? []), p]);
+      const group = map.get(key);
+      if (group) group.push(p); else map.set(key, [p]);
     });
     const keys = [...map.keys()].sort((a, b) => (groupBy === 'generation' ? Number(a) - Number(b) : (a || '~').localeCompare(b || '~')));
     return keys.map((key) => ({
@@ -83,6 +87,29 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
       people: map.get(key)!,
     }));
   }, [sorted, groupBy, generations]);
+
+  // Long lists render in pages: the first rows show at once, more follow while scrolling.
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  useEffect(() => setLimit(PAGE_SIZE), [query, status, branch, gender, sortKey, groupBy, layout]);
+  const shownGroups = useMemo(() => {
+    let left = limit;
+    return groups.map((group) => {
+      const people = group.people.slice(0, Math.max(0, left));
+      left -= people.length;
+      return { ...group, total: group.people.length, people };
+    }).filter((group) => group.people.length > 0);
+  }, [groups, limit]);
+  const hasMore = limit < sorted.length;
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = moreRef.current;
+    if (!hasMore || !target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + PAGE_SIZE);
+    }, { rootMargin: '800px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, limit]);
 
   const livingCount = filtered.filter((p) => !isDeceased(p)).length;
   const hasFilters = query || status !== 'all' || branch || gender;
@@ -202,12 +229,12 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
                 <th className="px-3 py-2.5"><span className="sr-only">Thao tác</span></th>
               </tr>
             </thead>
-            {groups.map((group) => (
+            {shownGroups.map((group) => (
               <tbody key={group.key} className="divide-y divide-gray-100">
                 {group.title && (
                   <tr className="bg-amber-50/70">
                     <th colSpan={7} className="px-4 py-1.5 text-left text-xs font-bold text-amber-900">
-                      {group.title} <span className="font-normal text-amber-700">· {group.people.length} người</span>
+                      {group.title} <span className="font-normal text-amber-700">· {group.total} người</span>
                     </th>
                   </tr>
                 )}
@@ -261,11 +288,11 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
         </div>
       ) : (
         <div className="space-y-5">
-          {groups.map((group) => (
+          {shownGroups.map((group) => (
             <section key={group.key}>
               {group.title && (
                 <h3 className="sticky top-14 md:top-16 z-10 -mx-1 px-1 py-1.5 bg-gray-100/95 backdrop-blur text-sm font-bold text-gray-700">
-                  {group.title} <span className="font-normal text-gray-400">· {group.people.length} người</span>
+                  {group.title} <span className="font-normal text-gray-400">· {group.total} người</span>
                 </h3>
               )}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 mt-2">
@@ -297,8 +324,15 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
           ))}
         </div>
       )}
+      {hasMore && (
+        <div ref={moreRef} className="py-4 text-center text-sm text-gray-500">
+          Đang hiện {limit} / {sorted.length} người ·{' '}
+          <button onClick={() => setLimit((l) => l + PAGE_SIZE)} className="font-semibold text-blue-600 hover:underline">Hiện thêm</button>
+        </div>
+      )}
     </div>
   );
 };
 
-export default ListView;
+// Memoised: opening a profile or a dialog re-renders App, not this long list.
+export default memo(ListView);

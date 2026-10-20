@@ -3,6 +3,7 @@ import { Person, Place, PlaceKind } from '../../types';
 import Modal, { Button } from '../ui/Modal';
 import LazyLocationPicker from './LazyLocationPicker';
 import { isDeceased } from '../../utils/dates';
+import PersonSelect from '../relationship/PersonSelect';
 
 interface PlaceFormModalProps {
   isOpen: boolean;
@@ -88,13 +89,14 @@ const PlaceFormModal: React.FC<PlaceFormModalProps> = ({ isOpen, place, defaultK
             <label className="block text-sm font-medium text-gray-700">Địa chỉ</label>
             <input type="text" value={form.address ?? ''} onChange={(e) => set('address', e.target.value)} placeholder="Thôn, xã, huyện, tỉnh" className={inputStyle} />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Người trông nom</label>
-            <select value={form.caretakerId ?? ''} onChange={(e) => set('caretakerId', e.target.value || undefined)} className={inputStyle}>
-              <option value="">Chưa chọn</option>
-              {living.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </div>
+          <PersonSelect
+            label="Người trông nom"
+            value={form.caretakerId}
+            candidates={living}
+            emptyText="Chưa chọn"
+            getPerson={(id) => peopleList.find((p) => p.id === id)}
+            onChange={(id) => set('caretakerId', id)}
+          />
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Tọa độ</label>
             <LazyLocationPicker value={form.location} onChange={(location) => set('location', location)} markerKind={form.kind === PlaceKind.Cemetery ? 'cemetery' : 'worship'} />

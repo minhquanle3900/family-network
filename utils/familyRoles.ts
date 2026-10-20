@@ -1,5 +1,6 @@
 import { Gender, People, Person } from '../types';
 import { getWeddingDate } from './marriage';
+import { childrenIndex } from './relationshipPath';
 
 const ORDINAL_WIVES = ['cả', 'hai', 'ba', 'tư', 'năm', 'sáu'];
 
@@ -28,13 +29,21 @@ export const computeFamilyRoles = (people: People, rootId: string | null): Recor
   // Descendants of the founder (by birth or adoption).
   const blood = new Set<string>();
   if (rootId && people[rootId]) {
-    const queue = [rootId];
+    const children = childrenIndex(people);
     blood.add(rootId);
-    while (queue.length > 0) {
-      const id = queue.shift()!;
-      list.forEach((c) => { if (!blood.has(c.id) && parentsOf(c).includes(id)) { blood.add(c.id); queue.push(c.id); } });
+    for (let head = 0, queue = [rootId]; head < queue.length; head++) {
+      children.get(queue[head])?.forEach((c) => { if (!blood.has(c)) { blood.add(c); queue.push(c); } });
     }
   }
+  // Birth order is counted among the children of the same (first) parent and sex.
+  const siblingsByParent = new Map<string, Person[]>();
+  list.forEach((s) => {
+    const parentId = s.fatherId ?? s.motherId;
+    if (!parentId) return;
+    const group = siblingsByParent.get(parentId);
+    if (group) group.push(s); else siblingsByParent.set(parentId, [s]);
+  });
+  siblingsByParent.forEach((group) => group.sort(byBirth));
 
   list.forEach((p) => {
     if (p.title?.trim()) { roles[p.id] = p.title.trim(); return; }
@@ -61,7 +70,7 @@ export const computeFamilyRoles = (people: People, rootId: string | null): Recor
     if (adopted) { roles[p.id] = p.gender === Gender.Female ? 'Con gái nuôi' : 'Con trai nuôi'; return; }
     const parentId = p.fatherId ?? p.motherId;
     if (!parentId) return;
-    const sameSex = list.filter((s) => (s.fatherId ?? s.motherId) === parentId && s.gender === p.gender).sort(byBirth);
+    const sameSex = siblingsByParent.get(parentId)!.filter((s) => s.gender === p.gender);
     const rank = sameSex.findIndex((s) => s.id === p.id) + 1;
     const suffix = p.gender === Gender.Female ? 'nữ' : p.gender === Gender.Male ? 'nam' : '';
     if (!suffix) return;

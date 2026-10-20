@@ -1,5 +1,5 @@
-import React, { memo } from 'react';
-import { Handle, Position } from 'reactflow';
+import React, { createContext, memo, useContext } from 'react';
+import { useStore } from 'reactflow';
 import { Person, Gender } from '../types';
 import PlusIcon from './icons/PlusIcon';
 import PencilIcon from './icons/PencilIcon';
@@ -35,6 +35,12 @@ export interface FamilyNodeData {
   isCollapsed: boolean;
 }
 
+/** True while the whole tree is being drawn into a picture: cards then always show full detail. */
+export const TreeExportContext = createContext(false);
+
+/** Below this zoom the details are unreadable; a name-only card is lighter for huge trees. */
+const COMPACT_ZOOM = 0.45;
+
 const ActionButton: React.FC<{ title: string; onClick: () => void; className: string; children: React.ReactNode }> = ({ title, onClick, className, children }) => (
   <button
     type="button"
@@ -53,6 +59,9 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
     showAvatar, isLinkingActive, isSelectedForLinking, isHighlighted, isFocused,
     lunarDeathLabel, childCount, isCollapsed, role,
   } = data;
+  const exportingTree = useContext(TreeExportContext);
+  // Re-renders only when the zoom crosses the threshold, not on every zoom step.
+  const zoomedOut = useStore((state) => state.transform[2] < COMPACT_ZOOM);
   // The name in large type; its "(…)" note and the family position below it in a smaller serif italic.
   const displayName = splitNameNote(person.name).main;
   const annotation = nameAnnotation(person, role);
@@ -78,12 +87,25 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
         ? 'border-dashed border-purple-300 hover:border-purple-500'
         : 'border-gray-200 hover:border-blue-300';
 
+  // Zoomed far out: big name and years only, a fraction of the elements of a full card.
+  if (zoomedOut && !exportingTree) {
+    return (
+      <div className="relative">
+        <div
+          onClick={() => onView(person)}
+          className={`relative w-[176px] h-[170px] rounded-xl border-2 ${ring} ${deceased ? 'bg-stone-100' : 'bg-white'} flex flex-col items-center justify-center px-2 text-center cursor-pointer overflow-hidden`}
+          title={person.name}
+        >
+          <div className={`absolute inset-x-0 top-0 h-3 ${accent}`} />
+          <p className={`text-[26px] font-bold leading-tight line-clamp-3 ${deceased ? 'text-gray-700' : 'text-gray-900'}`}>{displayName}</p>
+          {years && <p className="mt-1 text-lg text-gray-500 tabular-nums">{years}</p>}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative group">
-      <Handle id="top" type="target" position={Position.Top} isConnectable={false} className="opacity-0!" />
-      {/* Side handles anchor the marriage line between spouses placed next to each other. */}
-      <Handle id="left" type="target" position={Position.Left} isConnectable={false} className="opacity-0!" />
-      <Handle id="right" type="source" position={Position.Right} isConnectable={false} className="opacity-0!" />
 
       {/* Quick actions: float above the card on hover (the profile has the same actions for touch screens). */}
       {!isLinkingActive && (
@@ -140,7 +162,6 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
           {isCollapsed ? `＋ ${childCount} con` : '−'}
         </button>
       )}
-      <Handle id="bottom" type="source" position={Position.Bottom} isConnectable={false} className="opacity-0!" />
     </div>
   );
 });

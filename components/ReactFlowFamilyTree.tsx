@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, {
   ReactFlowProvider,
   useNodesState,
-  useEdgesState,
   useReactFlow,
   Controls,
   ControlButton,
@@ -11,16 +10,16 @@ import ReactFlow, {
   BackgroundVariant,
   Panel,
   Node,
-  Edge,
-  MarkerType,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 
 import { Person, People, Gender } from '../types';
 import { formatLunarDate } from '../utils/lunarCalendar';
 import { deathLunarOf, isDeceased, lifeYears } from '../utils/dates';
-import { buildFamilyGraph, FamilyEdgeKind, NODE_HEIGHT, NODE_WIDTH } from '../utils/layout';
-import FamilyNode, { FamilyNodeData } from './FamilyNode';
+import { buildFamilyGraph, NODE_HEIGHT, NODE_WIDTH } from '../utils/layout';
+import { buildConnectors } from '../utils/connectors';
+import TreeConnectors from './TreeConnectors';
+import FamilyNode, { FamilyNodeData, TreeExportContext } from './FamilyNode';
 import PersonAvatar from './PersonAvatar';
 import { useDialogs } from './ui/DialogProvider';
 import { downloadDataUrl } from '../utils/backup';
@@ -66,26 +65,11 @@ const GenerationLabel: React.FC<{ data: { label: string; count: number } }> = ({
 const nodeTypes = {
   familyNode: FamilyNode,
   generationLabel: GenerationLabel,
+  connectors: TreeConnectors,
 };
 // Dev-only note: React Flow still logs error002 ("new nodeTypes object") once on mount. It is
 // a false positive of React StrictMode running React Flow's internal useMemo twice; `nodeTypes`
 // is a module constant, and the warning fires before an `onError` prop could intercept it.
-
-const EDGE_STYLES: Record<FamilyEdgeKind, Partial<Edge>> = {
-  birth: { type: 'smoothstep', pathOptions: { borderRadius: 14 }, style: { stroke: '#94a3b8', strokeWidth: 2 } } as Partial<Edge>,
-  adopted: {
-    type: 'smoothstep',
-    pathOptions: { borderRadius: 14 },
-    style: { stroke: '#10b981', strokeWidth: 2, strokeDasharray: '6,4' },
-    label: 'con nuôi',
-    labelStyle: { fontSize: 10, fill: '#047857' },
-    labelBgStyle: { fill: '#ecfdf5' },
-  } as Partial<Edge>,
-  spouse: {
-    type: 'straight',
-    style: { stroke: '#f43f5e', strokeWidth: 2, strokeDasharray: '5,5' },
-  },
-};
 
 const LegendLine: React.FC<{ color: string; dashed?: boolean; label: string }> = ({ color, dashed, label }) => (
   <span className="flex items-center gap-1.5">
@@ -99,6 +83,7 @@ const LegendLine: React.FC<{ color: string; dashed?: boolean; label: string }> =
 /** Below this zoom the cards' text is too small to read. */
 const MIN_READABLE_ZOOM = 0.6;
 const START_ZOOM = 0.8;
+const MINIMAP_MAX_PEOPLE = 600;
 
 const normalize = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
 
@@ -117,7 +102,7 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   rootGeneration,
   roles,
 }) => {
-  const { fitView, setCenter, getZoom, getNodes } = useReactFlow();
+  const { fitView, setCenter, getNodes } = useReactFlow();
   const { notify } = useDialogs();
   const [exporting, setExporting] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -150,6 +135,10 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
         type: 'familyNode',
         position,
         style: { width: NODE_WIDTH },
+        // Known size up front: React Flow renders unmeasured nodes regardless of the viewport,
+        // so without it every card of a big tree would be built once on opening.
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
         data: {
           person: people[id],
           onView: onNodeClick,
@@ -188,13 +177,13 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
       type: 'generationLabel',
       position: { x: minX - 150, y: y + NODE_HEIGHT / 2 - 30 },
       data: { label: `Đời ${rootGeneration + d}`, count },
+      width: 120,
+      height: 60,
       draggable: false,
       selectable: false,
       focusable: false,
     }));
   }, [displayOptions.showGenerations, personNodes, graph, rootGeneration]);
-
-  const computedNodes = useMemo(() => [...generationNodes, ...personNodes], [generationNodes, personNodes]);
 
   // Edges joining consecutive people of the highlighted chain, in either direction.
   const highlightedPairs = useMemo(() => {
@@ -206,45 +195,52 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
     return pairs;
   }, [highlightPath]);
 
-  const computedEdges = useMemo<Edge[]>(
-    () =>
-      graph.edges.map((edge) => {
-        const onPath = highlightedPairs.has(`${edge.source}|${edge.target}`);
-        return {
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          sourceHandle: edge.sourceHandle,
-          targetHandle: edge.targetHandle,
-          ...EDGE_STYLES[edge.kind],
-          ...(edge.kind === 'adopted' ? { markerEnd: { type: MarkerType.ArrowClosed, color: '#10b981' } } : {}),
-          ...(onPath ? { animated: true, zIndex: 10, style: { ...EDGE_STYLES[edge.kind].style, stroke: '#9333ea', strokeWidth: 4 } } : {}),
-        };
-      }),
-    [graph, highlightedPairs]
+  // All lines in one layer under the cards (see utils/connectors.ts), always rendered.
+  const connectorNode = useMemo<Node | null>(() => {
+    const layer = buildConnectors(graph, highlightedPairs);
+    return layer && {
+      id: 'connectors',
+      type: 'connectors',
+      position: { x: layer.x, y: layer.y },
+      data: layer,
+      width: layer.width,
+      height: layer.height,
+      zIndex: -1,
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      style: { pointerEvents: 'none' },
+    };
+  }, [graph, highlightedPairs]);
+
+  const computedNodes = useMemo(
+    () => [...(connectorNode ? [connectorNode] : []), ...generationNodes, ...personNodes],
+    [connectorNode, generationNodes, personNodes],
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(computedNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(computedEdges);
 
-  // useNodesState/useEdgesState only read their argument on mount; push every
-  // recomputed layout into them so the tree follows data, root and option changes.
+  // useNodesState only reads its argument on mount; push every recomputed layout into it so
+  // the tree follows data, root and option changes.
   useEffect(() => {
     setNodes(computedNodes);
   }, [computedNodes, setNodes]);
-  useEffect(() => {
-    setEdges(computedEdges);
-  }, [computedEdges, setEdges]);
 
   // Re-frame when switching branch or toggling spouses. A large tree would shrink to unreadable
-  // cards, so it opens at a readable zoom on the root instead ("Xem toàn cây" shows everything).
+  // cards (and put every card on screen at once), so it opens at a readable zoom on the root
+  // instead ("Xem toàn cây" shows everything). Decided from the layout, before any fitting.
   useEffect(() => {
     const timer = setTimeout(() => {
-      fitView({ padding: 0.12 });
+      const box = wrapperRef.current?.getBoundingClientRect();
+      const xs = Object.values(graph.positions).map((p) => p.x);
+      const ys = Object.values(graph.positions).map((p) => p.y);
       const root = graph.positions[rootId];
-      if (root && getZoom() < MIN_READABLE_ZOOM) {
-        setCenter(root.x + NODE_WIDTH / 2, root.y + NODE_HEIGHT * 1.6, { zoom: START_ZOOM, duration: 300 });
-      }
+      if (!box || !root || xs.length === 0) return;
+      const width = Math.max(...xs) - Math.min(...xs) + NODE_WIDTH;
+      const height = Math.max(...ys) - Math.min(...ys) + NODE_HEIGHT;
+      const fitZoom = Math.min(box.width / (width * 1.24), box.height / (height * 1.24));
+      if (fitZoom >= MIN_READABLE_ZOOM) fitView({ padding: 0.12 });
+      else setCenter(root.x + NODE_WIDTH / 2, root.y + NODE_HEIGHT * 1.6, { zoom: START_ZOOM });
     }, 50);
     return () => clearTimeout(timer);
     // Only on a new view, not on every data edit.
@@ -286,7 +282,9 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   const exportTree = async (action: 'download' | 'print') => {
     const viewport = wrapperRef.current?.querySelector<HTMLElement>('.react-flow__viewport');
     if (!viewport || exporting) return;
+    // Off-screen cards are normally not rendered; draw them all for the picture.
     setExporting(true);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     try {
       // Loaded on first use: the image library is only needed here.
       const { printImage, renderTreeImage } = await import('../utils/treeImage');
@@ -304,18 +302,17 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
 
   return (
     <div ref={wrapperRef} className="w-full h-full bg-slate-50">
+      <TreeExportContext.Provider value={exporting}>
       <ReactFlow
         nodes={nodes}
-        edges={edges}
         onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
         nodeTypes={nodeTypes}
         nodesConnectable={false}
         nodesDraggable={false}
-        fitView
-        fitViewOptions={{ padding: 0.12 }}
         minZoom={0.1}
         maxZoom={2}
+        // Only the cards on screen are in the page, so trees of thousands stay smooth.
+        onlyRenderVisibleElements={!exporting}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} color="#cbd5e1" />
@@ -338,7 +335,8 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
             </svg>
           </ControlButton>
         </Controls>
-        <MiniMap
+        {/* A minimap of thousands of dots is unreadable and slows panning: small trees only. */}
+        {visibleCount <= MINIMAP_MAX_PEOPLE && <MiniMap
           pannable
           zoomable
           position="bottom-left"
@@ -346,7 +344,7 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
           className="rounded-lg! shadow-md! border border-gray-200 opacity-80 hover:opacity-100 max-md:hidden!"
           maskColor="rgba(241,245,249,0.7)"
           nodeColor={(node) => node.type !== 'familyNode' ? 'transparent' : node.data.person && isDeceased(node.data.person) ? '#94a3b8' : node.data.person?.gender === Gender.Male ? '#3b82f6' : node.data.person?.gender === Gender.Female ? '#ec4899' : '#9ca3af'}
-        />
+        />}
 
         {/* Search on the canvas: centres and pulses the person found. */}
         <Panel position="top-left" className="w-[calc(100%-9rem)] max-w-72">
@@ -397,6 +395,7 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
           <span className="hidden md:inline text-gray-400">· Bấm vào thẻ để xem hồ sơ · di chuột để thao tác nhanh</span>
         </Panel>
       </ReactFlow>
+      </TreeExportContext.Provider>
     </div>
   );
 };
@@ -407,4 +406,5 @@ const ReactFlowWrapper: React.FC<ReactFlowFamilyTreeProps> = (props) => (
   </ReactFlowProvider>
 );
 
-export default ReactFlowWrapper;
+// Memoised: dialogs opening and closing re-render App, not the whole canvas.
+export default memo(ReactFlowWrapper);

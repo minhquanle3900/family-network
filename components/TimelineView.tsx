@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Gender, People, Person } from '../types';
 import { getWeddingDate } from '../utils/marriage';
 import { describeLifespan, calculateAge } from '../utils/calculateAge';
@@ -50,6 +50,8 @@ const HISTORY: { date: string; text: string }[] = [
 ];
 
 const shortName = (p: Person) => splitNameNote(p.name).main;
+/** Events rendered at first and added each time the end of the list scrolls into view. */
+const PAGE_SIZE = 200;
 /** Day and month under the year: "15/03", "tháng 03" or nothing when only the year is known. */
 const formatDay = (iso: string, approx?: boolean) => {
   const parts = dateParts(iso);
@@ -148,10 +150,47 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, people, onViewP
     const groups = new Map<number, TimelineEvent[]>();
     visible.forEach((e) => {
       const decade = Math.floor(Number(e.date.slice(0, 4)) / 10) * 10;
-      groups.set(decade, [...(groups.get(decade) ?? []), e]);
+      const group = groups.get(decade);
+      if (group) group.push(e); else groups.set(decade, [e]);
     });
     return [...groups.entries()];
   }, [visible]);
+
+  // A long family history renders in pages; jumping to a decade loads everything up to it.
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [scrollTo, setScrollTo] = useState<number | null>(null);
+  useEffect(() => setLimit(PAGE_SIZE), [scope, branch, focusPerson, kinds]);
+  const shownDecades = useMemo(() => {
+    let left = limit;
+    return byDecade.map(([decade, list]) => {
+      const part = list.slice(0, Math.max(0, left));
+      left -= part.length;
+      return { decade, list: part, total: list.filter((e) => e.kind !== 'history').length };
+    }).filter((d) => d.list.length > 0);
+  }, [byDecade, limit]);
+  const hasMore = limit < visible.length;
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = moreRef.current;
+    if (!hasMore || !target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + PAGE_SIZE);
+    }, { rootMargin: '800px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, limit]);
+  useEffect(() => {
+    if (scrollTo === null) return;
+    decadeRefs.current[scrollTo]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setScrollTo(null);
+  }, [scrollTo, shownDecades]);
+  const goToDecade = (decade: number) => {
+    // Events are newest first: everything up to the end of that decade must be rendered.
+    let upTo = 0;
+    for (const [d, list] of byDecade) { upTo += list.length; if (d === decade) break; }
+    if (upTo > limit) setLimit(upTo + PAGE_SIZE);
+    setScrollTo(decade);
+  };
   const maxPerDecade = Math.max(1, ...byDecade.map(([, list]) => list.filter((e) => e.kind !== 'history').length));
 
   const toggleKind = (kind: EventKind) => setKinds((prev) => {
@@ -234,7 +273,7 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, people, onViewP
                 return (
                   <button
                     key={decade}
-                    onClick={() => decadeRefs.current[decade]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    onClick={() => goToDecade(decade)}
                     className="group flex flex-col items-center gap-1 min-w-[42px]"
                     title={`Thập niên ${decade}: ${n} sự kiện`}
                   >
@@ -248,11 +287,11 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, people, onViewP
 
           {/* Timeline */}
           <div className="bg-white rounded-xl border shadow-xs">
-            {byDecade.map(([decade, list]) => (
+            {shownDecades.map(({ decade, list, total }) => (
               <section key={decade} ref={(el) => { decadeRefs.current[decade] = el; }} className="scroll-mt-24">
                 <h3 className="sticky top-14 md:top-16 z-10 bg-white/95 backdrop-blur border-b px-5 py-2 text-sm font-bold text-gray-700">
                   Thập niên {decade}
-                  <span className="ml-2 font-normal text-gray-400">{list.filter((e) => e.kind !== 'history').length} sự kiện</span>
+                  <span className="ml-2 font-normal text-gray-400">{total} sự kiện</span>
                 </h3>
                 <ol className="relative px-5 py-3">
                   <span className="absolute left-[128px] top-0 bottom-0 w-px bg-gray-200" aria-hidden="true" />
@@ -295,6 +334,12 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, people, onViewP
                 </ol>
               </section>
             ))}
+            {hasMore && (
+              <div ref={moreRef} className="py-4 text-center text-sm text-gray-500 border-t">
+                Đang hiện {limit} / {visible.length} sự kiện ·{' '}
+                <button onClick={() => setLimit((l) => l + PAGE_SIZE)} className="font-semibold text-blue-600 hover:underline">Hiện thêm</button>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -302,4 +347,5 @@ const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, people, onViewP
   );
 };
 
-export default TimelineView;
+// Memoised: dialogs opening and closing re-render App, not this whole page.
+export default memo(TimelineView);
