@@ -183,7 +183,7 @@ const MapView: React.FC<MapViewProps> = ({
   const [myLocation, setMyLocation] = useState<LatLng | null>(null);
   const [locateError, setLocateError] = useState<string | null>(null);
   const [map, setMap] = useState<L.Map | null>(null);
-  const { confirm, notify } = useDialogs();
+  const { confirm } = useDialogs();
   const markerRefs = useRef<Record<string, L.Marker | null>>({});
 
   const branches = useMemo(() => [...new Set(peopleList.map((p) => p.branch).filter(Boolean) as string[])].sort(), [peopleList]);

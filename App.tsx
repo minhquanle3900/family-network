@@ -45,7 +45,7 @@ const NAV_ITEMS: { mode: ViewMode; label: string; shortLabel: string; Icon: Reac
 const App: React.FC = () => {
   const {
     people, places, placeList, rootId, peopleList, isSample,
-    addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship,
+    addPerson, updatePerson, deletePerson, getPerson, getBranchFounders, findRelationship,
     addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials,
     replaceData, loadSampleData, startEmpty,
     storageError, storageNotice, dismissStorageNotice, readStoredCopy,
@@ -88,7 +88,7 @@ const App: React.FC = () => {
   const [isLinkingMode, setIsLinkingMode] = useState(false);
   const [linkingState, setLinkingState] = useState<{ person1: Person | null; person2: Person | null }>({ person1: null, person2: null });
   
-  const rootPerson = getPerson(rootId);
+  const rootPerson = getPerson(rootId ?? undefined);
 
   useEffect(() => {
     setDisplayRootId(rootId);
@@ -658,7 +658,6 @@ const App: React.FC = () => {
                         <ReactFlowFamilyTree
                             rootId={displayRootId}
                             people={people}
-                            getPerson={getPerson}
                             onNodeClick={handleNodeClick}
                             onEdit={handleOpenEditForm}
                             onDelete={handleDelete}
@@ -667,7 +666,6 @@ const App: React.FC = () => {
                             displayOptions={displayOptions}
                             isLinkingActive={isLinkingMode}
                             selectedLinkingId={linkingState.person1?.id}
-                            findRelationship={findRelationship}
                             highlightPath={highlightPath ?? undefined}
                             rootGeneration={generations.get(displayRootId) ?? 1}
                             roles={familyRoles}

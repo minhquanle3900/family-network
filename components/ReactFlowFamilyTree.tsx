@@ -26,7 +26,6 @@ import PersonAvatar from './PersonAvatar';
 interface ReactFlowFamilyTreeProps {
   rootId: string;
   people: People;
-  getPerson: (id: string | undefined) => Person | undefined;
   onNodeClick: (person: Person) => void;
   onEdit: (person: Person) => void;
   onDelete: (id: string) => void;
@@ -39,7 +38,6 @@ interface ReactFlowFamilyTreeProps {
   };
   isLinkingActive: boolean;
   selectedLinkingId?: string;
-  findRelationship: (p1: string, p2: string) => string;
   /** Chain of people to highlight (from the relationship finder), in order. */
   highlightPath?: string[];
   /** Generation number of the tree's root in the whole family (1 for the founder). */
@@ -104,7 +102,6 @@ const normalize = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').repla
 const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   rootId,
   people,
-  getPerson,
   onNodeClick,
   onEdit,
   onDelete,
@@ -113,7 +110,6 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   displayOptions,
   isLinkingActive,
   selectedLinkingId,
-  findRelationship,
   highlightPath,
   rootGeneration,
   roles,

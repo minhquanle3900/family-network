@@ -106,10 +106,13 @@ Yêu cầu Node.js 20 trở lên.
 ```bash
 npm install
 npm run dev        # http://127.0.0.1:3000 (chỉ máy này; thêm `-- --host` để mở cho mạng LAN)
-npm run typecheck  # kiểm tra kiểu TypeScript
+npm run typecheck  # kiểm tra kiểu TypeScript (strict)
+npm test           # kiểm thử (Vitest) cho lịch âm, xưng hô, ngày tháng, GEDCOM, lưu trữ…
 npm run build      # typecheck + build ra dist/
 npm run preview    # xem bản build
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) chạy typecheck, test và build cho mỗi push/PR.
 
 Thư mục `dist/` sau khi build là trang tĩnh, triển khai được lên bất kỳ static host nào
 (GitHub Pages, Netlify, Vercel, Cloudflare Pages…).
@@ -130,4 +133,5 @@ Thư mục `dist/` sau khi build là trang tĩnh, triển khai được lên b�
 | `utils/dates.ts` | Ngày đầy đủ/thiếu, tuổi, còn sống hay đã mất, ngày giỗ của một người |
 | `utils/gedcom.ts`, `utils/backup.ts` | Nhập/xuất GEDCOM (mộ phần qua `BURI/PLAC/MAP`), sao lưu/khôi phục JSON |
 | `utils/geo.ts` | Đọc tọa độ (số, độ-phút-giây, link Google Maps), vị trí mộ, link chỉ đường |
+| `tests/` | Kiểm thử Vitest cho các hàm trong `utils/` |
 | `components/map/` | Bản đồ (Leaflet, tải khi mở tab), chọn tọa độ, form địa điểm, phần mộ phần/thờ tự trong form |
