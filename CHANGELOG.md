@@ -1,5 +1,30 @@
 # Lịch sử thay đổi
 
+## 1.1.0 — 2026-10-20
+
+### Hiệu năng (đo với gia phả 3.000 người)
+
+- Mở trang Cây 3,4 s → 0,09 s; bật/tắt vợ chồng 2–3 s → 0,02 s; dòng thời gian 1,3 s → 0,18 s;
+  lưu một thay đổi ~1 s → 0,05 s.
+- Bố cục cây tự viết (tuyến tính) thay cho dagre; các phép tính trên cây không còn O(n²).
+- Chỉ dựng thẻ trong khung nhìn; thu nhỏ nhiều thì thẻ chỉ còn tên; đường nối vẽ trong một lớp SVG
+  nên luôn hiện đủ.
+- Danh sách và dòng thời gian hiện theo trang khi cuộn.
+
+### Tính năng
+
+- In sổ gia phả theo từng đời (mã đời.số, ngày giỗ, vợ chồng, con cái, mộ phần, nơi thờ).
+- Hoàn tác mọi thay đổi (nút ↶, Ctrl+Z), giữ 30 bước.
+- Hồ sơ > Gia đình: thêm vợ/chồng, thêm con, thêm cha/mẹ ngay tại chỗ.
+- Ô chọn người tìm theo tên (không dấu) thay cho danh sách thả xuống dài.
+- Cảnh báo khi tên vừa nhập đã có trong gia phả; tự điền chi/phái theo cha hoặc vợ/chồng.
+- Mở hồ sơ bằng bàn phím (Tab, Enter) trên cây và danh sách.
+
+### Sửa lỗi
+
+- Bản in dùng phông có đủ dấu tiếng Việt (Georgia làm vỡ dấu chữ "nhất", "mất" trên Windows).
+- Gợi ý trong ô chọn người không còn nằm dưới mép màn hình điện thoại.
+
 ## 1.0.0 — 2026-10-20
 
 Bản phát hành đầu tiên, hoàn thiện qua năm giai đoạn.

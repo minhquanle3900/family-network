@@ -8,9 +8,9 @@ import XIcon from './icons/XIcon';
 import Modal, { Button } from './ui/Modal';
 import { getWeddingDate } from '../utils/marriage';
 import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
-import { isDefinitelyBefore, isFullDate, isRecordedDeceased } from '../utils/dates';
+import { dateYear, isDefinitelyBefore, isFullDate, isRecordedDeceased, lifeYears } from '../utils/dates';
 import DateInput from './DateInput';
-import PersonPicker from './relationship/PersonPicker';
+import PersonPicker, { normalizeName } from './relationship/PersonPicker';
 import PersonSelect from './relationship/PersonSelect';
 import { resizeImageToDataUrl } from '../utils/image';
 
@@ -79,13 +79,25 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
         motherId: defaultParentIds?.motherId,
         spouseIds: spouseOf ? [spouseOf.id] : [],
         weddingDates: {},
-        branch: '',
+        // A child joins the father's (else the mother's) branch; a spouse joins the partner's.
+        branch: (defaultParentIds?.fatherId && people[defaultParentIds.fatherId]?.branch)
+          || (defaultParentIds?.motherId && people[defaultParentIds.motherId]?.branch)
+          || spouseOf?.branch || '',
       });
     }
     // `people` is deliberately left out: re-initialising while the form is open would wipe edits.
   }, [initialData, defaultParentIds, parentOf, spouseOf, isOpen]);
 
   const peopleList = useMemo(() => Object.values(people) as Person[], [people]);
+  // Same name (ignoring accents and case) and a compatible birth year: likely entered twice.
+  const nameKey = normalizeName(formData.name?.trim() ?? '').replace(/\s+/g, ' ');
+  const possibleDuplicates = useMemo(() => {
+    if (nameKey.length < 3) return [];
+    const year = dateYear(formData.birthDate);
+    return peopleList.filter((p) => p.id !== initialData?.id
+      && normalizeName(p.name).replace(/\s+/g, ' ') === nameKey
+      && (year === null || dateYear(p.birthDate) === null || dateYear(p.birthDate) === year)).slice(0, 3);
+  }, [nameKey, formData.birthDate, peopleList, initialData?.id]);
   const getPerson = (id: string) => people[id];
   // A person's own descendants can never be their parent.
   const excludedParents = useMemo(() => {
@@ -248,6 +260,12 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
             <div>
               <label className="block text-sm font-medium text-gray-700">Tên đầy đủ</label>
               <input type="text" name="name" value={formData.name || ''} onChange={handleChange} required className={inputStyle}/>
+              {possibleDuplicates.length > 0 && (
+                <p className="mt-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5" role="status">
+                  Đã có trong gia phả: {possibleDuplicates.map((p) => `${p.name}${lifeYears(p) ? ` (${lifeYears(p)})` : ''}${p.branch ? `, ${p.branch}` : ''}`).join('; ')}.
+                  {' '}Kiểm tra để tránh nhập trùng một người.
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>

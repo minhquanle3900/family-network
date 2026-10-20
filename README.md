@@ -13,7 +13,9 @@ lên máy chủ nào — và cài được như một ứng dụng dùng không 
 - **Ngày giỗ âm lịch** (giỗ đầu, giỗ hết, tháng nhuận), sinh nhật, mừng thọ; tải lịch `.ics`.
 - **Ngày thiếu và ước tính** (`1850`, `3/1950`, *khoảng*), người đã mất không rõ ngày, chỉ biết ngày giỗ.
 - **Mộ phần & nơi thờ tự** trên bản đồ, chỉ đường, lộ trình tảo mộ; liên hệ và nhà ở của họ hàng.
-- **Dữ liệu an toàn**: sao lưu/khôi phục, GEDCOM, hoàn tác xoá, không bao giờ ghi đè dữ liệu hỏng.
+- **Sổ gia phả để in** theo từng đời (lưu PDF được), ảnh toàn cây.
+- **Dữ liệu an toàn**: sao lưu/khôi phục, GEDCOM, hoàn tác mọi thay đổi, không bao giờ ghi đè dữ liệu hỏng.
+- **Nhanh với gia phả lớn**: mở cây 3.000 người trong ~0,1 giây.
 
 Chi tiết từng tính năng: [docs/tinh-nang.md](docs/tinh-nang.md).
 

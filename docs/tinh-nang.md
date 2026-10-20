@@ -24,6 +24,8 @@ Lần đầu mở (hoặc khi gia phả trống) app hỏi cách bắt đầu:
   **ngày giỗ âm lịch** để vẫn được nhắc giỗ. Ai sinh quá 110 năm mà không có ngày mất được coi là đã
   mất ("Chưa rõ ngày mất").
 - Kiểm tra dữ liệu: ngày mất trước ngày sinh, cha mẹ sinh sau con, quan hệ vòng (con cháu làm cha mẹ).
+- Gõ tên đã có trong gia phả (không phân biệt dấu, cùng năm sinh hoặc chưa rõ năm) thì form cảnh báo để
+  tránh nhập trùng. Thêm con hay thêm vợ/chồng thì chi/phái được điền sẵn theo cha hoặc vợ/chồng.
 - Chọn cha mẹ, vợ/chồng, người giữ hương hỏa bằng ô tìm theo tên (gõ không dấu cũng được), dùng được
   cả với gia phả hàng nghìn người.
 - Vai vế tự tính (Thủy tổ, Trưởng nam, Thứ nam, Út nữ, Vợ cả của…) hoặc tự ghi ở ô *Vai vế*.
