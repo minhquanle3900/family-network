@@ -43,7 +43,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
   const [gender, setGender] = useState<Gender | ''>('');
   const [sortKey, setSortKey] = useState<SortKey>('generation');
   const [groupBy, setGroupBy] = useState<GroupBy>('generation');
-  const [layout, setLayout] = useState<Layout>(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 'cards' : 'table'));
+  const [layout, setLayout] = useState<Layout>(() => (typeof window !== 'undefined' && window.innerWidth < 1024 ? 'cards' : 'table'));
 
   const branches = useMemo(() => [...new Set(peopleList.map((p) => p.branch).filter(Boolean) as string[])].sort(), [peopleList]);
   const gen = (p: Person) => generations.get(p.id) ?? 99;
@@ -189,7 +189,7 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
           {hasFilters && <div><button onClick={resetFilters} className="mt-3 font-semibold text-blue-600 hover:underline">Bỏ lọc</button></div>}
         </div>
       ) : layout === 'table' ? (
-        <div className="bg-white rounded-xl border shadow-xs overflow-x-auto">
+        <div className="relative bg-white rounded-xl border shadow-xs overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
               <tr>

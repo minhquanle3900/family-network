@@ -87,7 +87,7 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
 
       {/* Quick actions: float above the card on hover (the profile has the same actions for touch screens). */}
       {!isLinkingActive && (
-        <div className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 bg-white rounded-full shadow-md border px-1.5 py-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity z-10">
+        <div data-export-hidden className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 bg-white rounded-full shadow-md border px-1.5 py-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity z-10">
           <ActionButton title="Thêm con" onClick={addChild} className="text-green-600 hover:bg-green-50"><PlusIcon className="w-4 h-4" /></ActionButton>
           <ActionButton title="Xem nhánh của người này" onClick={() => onSetRoot(person.id)} className="text-cyan-600 hover:bg-cyan-50"><SubtreeIcon className="w-4 h-4" /></ActionButton>
           <ActionButton title="Chỉnh sửa" onClick={() => onEdit(person)} className="text-blue-600 hover:bg-blue-50"><PencilIcon className="w-4 h-4" /></ActionButton>
@@ -112,14 +112,15 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
               )}
             </div>
           )}
-          <p className={`mt-2 text-[15px] font-bold leading-tight line-clamp-2 tracking-tight ${deceased ? 'text-gray-700' : 'text-gray-900'}`}>
+          <p className={`w-full mt-2 text-[15px] font-bold leading-tight line-clamp-2 tracking-tight ${deceased ? 'text-gray-700' : 'text-gray-900'}`}>
             {displayName}
             {person.gender === Gender.Male && <MaleIcon className="inline w-3 h-3 ml-1 text-blue-500 align-baseline" />}
             {person.gender === Gender.Female && <FemaleIcon className="inline w-3 h-3 ml-1 text-pink-500 align-baseline" />}
           </p>
-          {annotation && <p className="mt-0.5 font-serif italic text-[11px] leading-snug text-gray-500 line-clamp-2">{annotation}</p>}
-          {years && <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">{years}</p>}
-          <div className="flex flex-wrap justify-center gap-1 mt-1.5">
+          {annotation && <p className="w-full mt-0.5 font-serif italic text-[11px] leading-snug text-gray-500 line-clamp-2">{annotation}</p>}
+          {years && <p className="w-full text-[11px] text-gray-500 mt-0.5 tabular-nums">{years}</p>}
+          {/* Full-width rows (not shrink-to-fit) so the exported image wraps text exactly like the screen. */}
+          <div className="w-full flex flex-wrap justify-center gap-1 mt-1.5">
             {person.branch && <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-semibold">{person.branch}</span>}
             {lifespan && <span className="px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[10px]">{lifespan}</span>}
             {lunarDeathLabel && <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[10px]">Giỗ {lunarDeathLabel} ÂL</span>}
@@ -131,6 +132,7 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
       {!!childCount && (
         <button
           type="button"
+          data-export-hidden={isCollapsed ? undefined : ''}
           onClick={(e) => { e.stopPropagation(); onToggleCollapse(person.id); }}
           className={`absolute -bottom-3 left-1/2 -translate-x-1/2 px-2 h-6 rounded-full border text-[11px] font-semibold shadow-sm transition z-10 ${isCollapsed ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-gray-300 text-gray-600 hover:border-blue-400 hover:text-blue-700'}`}
           title={isCollapsed ? `Hiện ${childCount} người con và con cháu` : 'Thu gọn nhánh con cháu'}

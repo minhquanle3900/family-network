@@ -1,15 +1,18 @@
-import { People, Person, Gender, GraveType, Places, PlaceKind, LatLng } from '../types';
+import { People, Person, Gender, GraveType, HomeAddress, HomeKind, Places, Place, PlaceKind, LatLng, SocialNetwork } from '../types';
 import { getWeddingDate } from './marriage';
 import { isValidLatLng, resolveGraveLocation } from './geo';
 import { pickRootId } from './relationshipPath';
 import { dateParts, isDateValue } from './dates';
+import { SOCIAL_NETWORKS } from './contact';
 
 /**
- * GEDCOM 5.5.1 export and import. Exported files round-trip: person ids, adoption (PEDI),
- * per-marriage wedding dates, partial and approximate dates ("MAR 1950", "ABT 1850"), deaths
- * without a date (DEAT Y) and the lunar giỗ day (_LUNAR), branch (_BRANCH), photo URL
- * (OBJE/FILE) and burial place with coordinates (BURI/PLAC/MAP). Places of worship have no
- * GEDCOM equivalent.
+ * GEDCOM 5.5.1 export and import. Exported files round-trip everything the app keeps:
+ * - standard tags: ids, adoption (PEDI), per-marriage wedding dates, partial and approximate
+ *   dates ("MAR 1950", "ABT 1850"), deaths without a date (DEAT Y), title (TITL), photo links
+ *   (OBJE/FILE), graves (BURI/PLAC/MAP) and homes (RESI with ADDR, PHON, PLAC/MAP);
+ * - custom tags other programs ignore: the lunar giỗ day (_LUNAR), branch (_BRANCH), uploaded
+ *   photos (_PHOTO), worship (_WORSHIP), phones, email and social accounts (_PHON, _EMAIL,
+ *   _SOCIAL), and cemeteries / places of worship as _PLAC records with coordinates.
  */
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -77,6 +80,15 @@ const parseMapCoordinate = (value?: string): number => {
   const n = Number(match[2]);
   return /[SW]/i.test(match[1] ?? '') ? -n : n;
 };
+const mapLines = (level: number, point: LatLng): string[] =>
+  [`${level} MAP`, `${level + 1} LATI ${formatLatitude(point.lat)}`, `${level + 1} LONG ${formatLongitude(point.lng)}`];
+
+/**
+ * A photo link as a standard multimedia link; an uploaded photo (a data: URL far longer than a
+ * GEDCOM line) as a custom _PHOTO split with CONC, which other programs skip.
+ */
+const photoLines = (level: number, url?: string): string[] =>
+  !url ? [] : url.startsWith('data:') ? textLines(level, '_PHOTO', url) : [`${level} OBJE`, `${level + 1} FILE ${url}`];
 
 export const exportToGedcom = (people: People, places: Places = {}): string => {
   const out: string[] = [
@@ -91,6 +103,7 @@ export const exportToGedcom = (people: People, places: Places = {}): string => {
   ];
 
   const peopleList = Object.values(people) as Person[];
+  const placeXref = new Map(Object.keys(places).map((id, i) => [id, `@L${i + 1}@`]));
   const families = new Map<string, FamilyRecord>();
   const familyFor = (partnerIds: (string | undefined)[]): FamilyRecord => {
     const ids = partnerIds.filter((id): id is string => !!id && !!people[id]);
@@ -151,14 +164,41 @@ export const exportToGedcom = (people: People, places: Places = {}): string => {
       if (placeName || exactGrave) {
         // PLAC needs a value for MAP to hang under; UNNAMED_PLACE is skipped again on import.
         out.push(`2 PLAC ${placeName || UNNAMED_PLACE}`);
-        if (exactGrave) out.push('3 MAP', `4 LATI ${formatLatitude(exactGrave.location.lat)}`, `4 LONG ${formatLongitude(exactGrave.location.lng)}`);
+        if (exactGrave) out.push(...mapLines(3, exactGrave.location));
       }
+      if (place) out.push(`2 _PLAC ${placeXref.get(place.id)}`);
       const burialNote = [person.burial.plot && `${PLOT_PREFIX}${person.burial.plot}`, person.burial.graveType, person.burial.notes]
         .filter(Boolean).join('\n');
       if (burialNote) out.push(...textLines(2, 'NOTE', burialNote));
+      out.push(...photoLines(2, person.burial.photoUrl));
     }
+    if (person.worship) {
+      const place = person.worship.placeId ? places[person.worship.placeId] : undefined;
+      out.push('1 _WORSHIP');
+      if (place) out.push(`2 _PLAC ${placeXref.get(place.id)}`);
+      if (person.worship.caretakerId && people[person.worship.caretakerId]) out.push(`2 _CARETAKER ${individualXref(person.worship.caretakerId)}`);
+      if (person.worship.notes) out.push(...textLines(2, 'NOTE', person.worship.notes));
+    }
+    // Homes as standard residence events (ADDR, PHON, PLAC/MAP), which other programs show.
+    person.homes?.forEach((home) => {
+      out.push('1 RESI', `2 TYPE ${home.kind}`);
+      if (home.address) out.push(...textLines(2, 'ADDR', home.address));
+      if (home.phone) out.push(`2 PHON ${home.phone}`);
+      if (home.location) out.push(`2 PLAC ${home.address.replace(/\s*\n\s*/g, ', ') || UNNAMED_PLACE}`, ...mapLines(3, home.location));
+      if (home.note) out.push(...textLines(2, 'NOTE', home.note));
+      if (home.primary) out.push('2 _PRIM Y');
+      out.push(`2 REFN ${home.id}`);
+    });
+    // Ways to reach a person have no INDI-level GEDCOM tag; custom tags keep them for this app.
+    person.contact?.phones?.forEach((phone) => {
+      out.push(`1 _PHON ${phone.number}`);
+      if (phone.label) out.push(`2 TYPE ${phone.label}`);
+    });
+    if (person.contact?.email) out.push(`1 _EMAIL ${person.contact.email}`);
+    person.contact?.socials?.forEach((social) => out.push(`1 _SOCIAL ${social.value}`, `2 TYPE ${social.network}`));
+    if (person.title) out.push(`1 TITL ${person.title}`);
     if (person.branch) out.push(`1 _BRANCH ${person.branch}`);
-    if (person.photoUrl) out.push('1 OBJE', `2 FILE ${person.photoUrl}`);
+    out.push(...photoLines(1, person.photoUrl));
     if (person.bio) out.push(...textLines(1, 'NOTE', person.bio));
     childFamilies.get(person.id)?.forEach(({ family, adopted }) => {
       out.push(`1 FAMC ${family.xref}`, `2 PEDI ${adopted ? 'adopted' : 'birth'}`);
@@ -172,6 +212,16 @@ export const exportToGedcom = (people: People, places: Places = {}): string => {
     if (family.wife) out.push(`1 WIFE ${individualXref(family.wife)}`);
     family.children.forEach(({ id }) => out.push(`1 CHIL ${individualXref(id)}`));
     if (family.weddingDate) out.push('1 MARR', `2 DATE ${formatDateForGedcom(family.weddingDate)}`);
+  });
+
+  // Cemeteries and places of worship: GEDCOM 5.5.1 has no place records, so a custom one.
+  (Object.values(places) as Place[]).forEach((place) => {
+    out.push(`0 ${placeXref.get(place.id)} _PLAC`, `1 NAME ${place.name}`, `1 TYPE ${place.kind}`);
+    if (place.address) out.push(...textLines(1, 'ADDR', place.address));
+    if (place.location) out.push(...mapLines(1, place.location));
+    if (place.caretakerId && people[place.caretakerId]) out.push(`1 _CARETAKER ${individualXref(place.caretakerId)}`);
+    if (place.notes) out.push(...textLines(1, 'NOTE', place.notes));
+    out.push(`1 REFN ${place.id}`);
   });
 
   out.push('0 TRLR');
@@ -201,6 +251,7 @@ const parseLines = (content: string): GedcomNode[] => {
   return roots;
 };
 
+const EMPTY_NODE: GedcomNode = { tag: '', value: '', children: [] };
 const child = (node: GedcomNode, tag: string) => node.children.find((c) => c.tag === tag);
 const children = (node: GedcomNode, tag: string) => node.children.filter((c) => c.tag === tag);
 
@@ -224,20 +275,50 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
   const people: People = {};
   const places: Places = {};
   const placeIdByName = new Map<string, string>();
+  const placeIdByXref = new Map<string, string>();
+  const personRef = (node?: GedcomNode) => (node ? idFor.get(node.value.trim()) : undefined);
+  const location = (map?: GedcomNode): LatLng | undefined => {
+    const point = { lat: parseMapCoordinate(map && child(map, 'LATI')?.value), lng: parseMapCoordinate(map && child(map, 'LONG')?.value) };
+    return isValidLatLng(point) ? point : undefined;
+  };
+  const photo = (node: GedcomNode): string | undefined => {
+    const uploaded = child(node, '_PHOTO');
+    return (uploaded && fullText(uploaded)) || child(child(node, 'OBJE') ?? EMPTY_NODE, 'FILE')?.value || undefined;
+  };
+
+  // Ids exported by this app look like @I123@: keep "123" so re-imports keep the same ids.
+  records.filter((r) => r.tag === 'INDI' && r.xref).forEach((record) => {
+    const bare = record.xref!.slice(1, -1);
+    idFor.set(record.xref!, /^I.+/.test(bare) ? bare.slice(1) : bare);
+  });
+
+  records.filter((r) => r.tag === '_PLAC' && r.xref).forEach((record, index) => {
+    const id = child(record, 'REFN')?.value.trim() || `p-ged-${index + 1}`;
+    const kind = child(record, 'TYPE')?.value.trim() === PlaceKind.Worship ? PlaceKind.Worship : PlaceKind.Cemetery;
+    const address = child(record, 'ADDR');
+    const note = child(record, 'NOTE');
+    const place: Place = { id, name: child(record, 'NAME')?.value.trim() || UNNAMED_PLACE, kind };
+    if (address) place.address = fullText(address);
+    const point = location(child(record, 'MAP'));
+    if (point) place.location = point;
+    const caretakerId = personRef(child(record, '_CARETAKER'));
+    if (caretakerId) place.caretakerId = caretakerId;
+    if (note) place.notes = fullText(note);
+    places[id] = place;
+    placeIdByXref.set(record.xref!, id);
+  });
 
   records.filter((r) => r.tag === 'INDI' && r.xref).forEach((record) => {
-    // Ids exported by this app look like @I123@: keep "123" so re-imports keep the same ids.
-    const bare = record.xref!.slice(1, -1);
-    const id = /^I.+/.test(bare) ? bare.slice(1) : bare;
-    idFor.set(record.xref!, id);
+    const id = idFor.get(record.xref!)!;
 
     const nameNode = child(record, 'NAME');
     const name = (nameNode?.value ?? '').replace(/\//g, ' ').replace(/\s+/g, ' ').trim() || '(Chưa rõ tên)';
     const sex = child(record, 'SEX')?.value.trim().toUpperCase();
     const notes: string[] = children(record, 'NOTE').map(fullText).filter(Boolean);
+    const title = child(record, 'TITL')?.value.trim();
 
     const eventDate = (tag: string, label: string): { value: string; approx: boolean } | undefined => {
-      const raw = child(child(record, tag) ?? { tag: '', value: '', children: [] }, 'DATE')?.value;
+      const raw = child(child(record, tag) ?? EMPTY_NODE, 'DATE')?.value;
       if (!raw) return undefined;
       const parsed = parseGedcomDate(raw);
       if (!parsed) notes.push(`${label} (theo GEDCOM): ${raw}`);
@@ -262,22 +343,54 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
       deceased: deat && !death ? true : undefined,
       deathLunar,
       branch: child(record, '_BRANCH')?.value || undefined,
-      photoUrl: child(child(record, 'OBJE') ?? { tag: '', value: '', children: [] }, 'FILE')?.value || undefined,
+      title: title || undefined,
+      photoUrl: photo(record),
       bio: notes.length > 0 ? notes.join('\n') : undefined,
     };
 
-    // Burial: one cemetery Place per distinct PLAC text; MAP coordinates belong to the grave itself.
+    const homes = children(record, 'RESI').map((resi, index): HomeAddress => {
+      const kind = (Object.values(HomeKind) as string[]).includes(child(resi, 'TYPE')?.value.trim() ?? '') ? child(resi, 'TYPE')!.value.trim() as HomeKind : HomeKind.Other;
+      const plac = child(resi, 'PLAC');
+      const addr = child(resi, 'ADDR');
+      const note = child(resi, 'NOTE');
+      const home: HomeAddress = { id: child(resi, 'REFN')?.value.trim() || `h-${id}-${index + 1}`, kind, address: addr ? fullText(addr) : plac?.value.trim() === UNNAMED_PLACE ? '' : plac?.value.trim() ?? '' };
+      const point = location(plac && child(plac, 'MAP'));
+      if (point) home.location = point;
+      if (child(resi, 'PHON')) home.phone = child(resi, 'PHON')!.value.trim();
+      if (note) home.note = fullText(note);
+      if (child(resi, '_PRIM')?.value.trim() === 'Y') home.primary = true;
+      return home;
+    }).filter((h) => h.address || h.location);
+    if (homes.length > 0) people[id].homes = homes;
+
+    const phones = children(record, '_PHON').map((n) => ({ number: n.value.trim(), ...(child(n, 'TYPE') ? { label: child(n, 'TYPE')!.value.trim() } : {}) })).filter((x) => x.number);
+    const email = child(record, '_EMAIL')?.value.trim();
+    const socials = children(record, '_SOCIAL')
+      .map((n) => ({ network: child(n, 'TYPE')?.value.trim() as SocialNetwork, value: n.value.trim() }))
+      .filter((x) => x.value && x.network in SOCIAL_NETWORKS);
+    if (phones.length || email || socials.length) {
+      people[id].contact = { ...(phones.length ? { phones } : {}), ...(email ? { email } : {}), ...(socials.length ? { socials } : {}) };
+    }
+
+    const worship = child(record, '_WORSHIP');
+    if (worship) {
+      const note = child(worship, 'NOTE');
+      people[id].worship = {
+        placeId: placeIdByXref.get(child(worship, '_PLAC')?.value.trim() ?? ''),
+        caretakerId: personRef(child(worship, '_CARETAKER')),
+        notes: note ? fullText(note) : undefined,
+      };
+    }
+
+    // Burial: the exported cemetery record when there is one, else one cemetery Place per
+    // distinct PLAC text; MAP coordinates belong to the grave itself.
     const buri = child(record, 'BURI');
     if (buri) {
       const plac = child(buri, 'PLAC');
-      const map = plac && child(plac, 'MAP');
-      const location: LatLng = {
-        lat: parseMapCoordinate(map && child(map, 'LATI')?.value),
-        lng: parseMapCoordinate(map && child(map, 'LONG')?.value),
-      };
+      const graveLocation = location(plac && child(plac, 'MAP'));
       const placeName = plac?.value.trim() === UNNAMED_PLACE ? undefined : plac?.value.trim();
-      let placeId: string | undefined;
-      if (placeName) {
+      let placeId = placeIdByXref.get(child(buri, '_PLAC')?.value.trim() ?? '');
+      if (!placeId && placeName) {
         placeId = placeIdByName.get(placeName);
         if (!placeId) {
           placeId = `p-ged-${placeIdByName.size + 1}`;
@@ -292,11 +405,12 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
       const otherNotes = noteLines.filter((line) => line !== plotLine && line !== graveType);
       people[id].burial = {
         placeId,
-        location: isValidLatLng(location) ? location : undefined,
+        location: graveLocation,
         plot: plotLine?.slice(PLOT_PREFIX.length) || undefined,
         graveType,
         reburialDate: parseGedcomDate(child(buri, 'DATE')?.value)?.value,
         notes: otherNotes.length > 0 ? otherNotes.join('\n') : undefined,
+        photoUrl: photo(buri),
       };
     }
   });
@@ -313,7 +427,7 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
     const husb = idFor.get(child(family, 'HUSB')?.value.trim() ?? '');
     const wife = idFor.get(child(family, 'WIFE')?.value.trim() ?? '');
     if (husb && wife) {
-      const weddingRaw = child(child(family, 'MARR') ?? { tag: '', value: '', children: [] }, 'DATE')?.value;
+      const weddingRaw = child(child(family, 'MARR') ?? EMPTY_NODE, 'DATE')?.value;
       const weddingDate = parseGedcomDate(weddingRaw)?.value;
       if (weddingRaw && !weddingDate) warnings.push(`Bỏ qua ngày cưới không đọc được "${weddingRaw}" (${people[husb].name} – ${people[wife].name}).`);
       [[husb, wife], [wife, husb]].forEach(([a, b]) => {

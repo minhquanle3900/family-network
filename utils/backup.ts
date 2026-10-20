@@ -93,15 +93,19 @@ export const parseBackup = (content: string): FamilyTreeData => {
   }
 };
 
-/** Triggers a browser download of `content`. */
-export const downloadFile = (content: string, fileName: string, mimeType: string) => {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
+/** Triggers a browser download of a URL (object or data URL). */
+export const downloadDataUrl = (url: string, fileName: string) => {
   const link = document.createElement('a');
   link.href = url;
   link.download = fileName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+};
+
+/** Triggers a browser download of `content`. */
+export const downloadFile = (content: string, fileName: string, mimeType: string) => {
+  const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+  downloadDataUrl(url, fileName);
   URL.revokeObjectURL(url);
 };

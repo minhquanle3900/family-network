@@ -6,8 +6,8 @@ import { createSampleData } from '../utils/sampleData';
 import * as ops from '../utils/treeOps';
 import { newId } from '../utils/id';
 import {
-  getBrowserStorage, LoadResult, loadStoredData, readLastBackup, recordBackup, requestPersistentStorage,
-  saveStoredData, shouldRemindBackup, snoozeBackupReminder, STORAGE_KEY,
+  createSaver, getBrowserStorage, LoadResult, loadStoredData, openTreeStore, readLastBackup, recordBackup,
+  requestPersistentStorage, shouldRemindBackup, snoozeBackupReminder, STORAGE_KEY, TreeStore,
 } from '../utils/storage';
 
 export interface StorageNotice {
@@ -18,23 +18,29 @@ export interface StorageNotice {
 }
 
 interface InitialLoad {
-  storage: ReturnType<typeof getBrowserStorage>;
+  tree: TreeStore | null;
   result: LoadResult | null;
 }
 
 // Loaded once per page: loading may move an unreadable copy aside, which must not run twice
-// (StrictMode calls state initialisers twice in development).
-let initialLoad: InitialLoad | null = null;
-const loadOnce = (): InitialLoad => {
-  if (!initialLoad) {
-    const storage = getBrowserStorage();
-    initialLoad = { storage, result: storage ? loadStoredData(storage) : null };
-  }
+// (StrictMode runs effects twice in development).
+let initialLoad: Promise<InitialLoad> | null = null;
+const loadOnce = (): Promise<InitialLoad> => {
+  initialLoad ??= (async () => {
+    const tree = await openTreeStore();
+    if (!tree) return { tree, result: null };
+    try {
+      return { tree, result: await loadStoredData(tree.store) };
+    } catch {
+      // The store could not even be read: treat it like a copy that cannot be set aside.
+      return { tree, result: { kind: 'unreadable', reason: 'Trình duyệt không đọc được bộ nhớ của trang.', preservedKey: null, newerVersion: false } };
+    }
+  })();
   return initialLoad;
 };
 
-const noticeFor = ({ storage, result }: InitialLoad): StorageNotice | null => {
-  if (!storage) {
+const noticeFor = ({ tree, result }: InitialLoad): StorageNotice | null => {
+  if (!tree) {
     return { tone: 'error', message: 'Trình duyệt đang chặn bộ nhớ của trang (chế độ ẩn danh hoặc đã tắt cookie), nên gia phả chỉ còn tới khi đóng trang. Hãy tải bản sao lưu trước khi đóng.' };
   }
   if (result?.kind !== 'unreadable') return null;
@@ -44,46 +50,72 @@ const noticeFor = ({ storage, result }: InitialLoad): StorageNotice | null => {
   if (result.preservedKey) {
     return { tone: 'warning', message: `Không mở được gia phả đã lưu trong trình duyệt này: ${result.reason} Bản gốc vẫn được giữ nguyên — tải về để thử khôi phục bằng "Khôi phục từ bản sao lưu", hoặc nhờ người hỗ trợ.`, rawKey: result.preservedKey };
   }
-  return { tone: 'error', message: `Không mở được gia phả đã lưu trong trình duyệt này: ${result.reason} Bộ nhớ đầy nên không cất riêng được bản gốc; ứng dụng tạm ngừng lưu để không ghi đè lên nó. Hãy tải bản gốc về trước.`, rawKey: STORAGE_KEY };
+  return { tone: 'error', message: `Không mở được gia phả đã lưu trong trình duyệt này: ${result.reason} Không cất riêng được bản gốc nên ứng dụng tạm ngừng lưu để không ghi đè lên nó. Hãy tải bản gốc về trước.`, rawKey: STORAGE_KEY };
 };
 
-export const useFamilyTree = () => {
-  const [{ storage, result }] = useState(loadOnce);
-  // Never save over a copy that could not be read and was not set aside.
-  const canSave = !!storage && !(result?.kind === 'unreadable' && !result.preservedKey);
+const SAVE_ERROR = 'Không lưu được vào trình duyệt (có thể đã đầy bộ nhớ). Thay đổi mới sẽ mất khi tải lại trang — hãy tải bản sao lưu ngay.';
 
-  const [data, setData] = useState<FamilyTreeData>(() => (result?.kind === 'loaded' ? result.data : ops.EMPTY_DATA));
+export const useFamilyTree = () => {
+  const [load, setLoad] = useState<InitialLoad | null>(null);
+  const [data, setData] = useState<FamilyTreeData>(ops.EMPTY_DATA);
   const { people, places, rootId } = data;
   const dataRef = useRef(data);
 
+  // Small settings (last backup, reminder snooze) stay in localStorage.
+  const [webStorage] = useState(getBrowserStorage);
   const [storageError, setStorageError] = useState<string | null>(null);
-  const [storageNotice, setStorageNotice] = useState<StorageNotice | null>(() => noticeFor({ storage, result }));
-  const [lastBackupAt, setLastBackupAt] = useState(() => readLastBackup(storage));
+  const [storageNotice, setStorageNotice] = useState<StorageNotice | null>(null);
+  const [lastBackupAt, setLastBackupAt] = useState(() => readLastBackup(webStorage));
   const [reminderSnoozed, setReminderSnoozed] = useState(false);
   const persistRequested = useRef(false);
 
   useEffect(() => {
+    let active = true;
+    void loadOnce().then((loaded) => {
+      if (!active) return;
+      if (loaded.result?.kind === 'loaded') setData(loaded.result.data);
+      setStorageNotice(noticeFor(loaded));
+      setLoad(loaded);
+    });
+    return () => { active = false; };
+  }, []);
+
+  // Never save over a copy that could not be read and was not set aside.
+  const canSave = !!load?.tree && !(load.result?.kind === 'unreadable' && !load.result.preservedKey);
+  const saver = useMemo(() => (load?.tree && canSave
+    ? createSaver(load.tree.store, (error) => {
+      if (error) console.error('Could not save the family tree', error);
+      setStorageError(error ? SAVE_ERROR : null);
+    })
+    : null), [load, canSave]);
+
+  // A write still running when the page closes could lose the last change: ask before leaving.
+  useEffect(() => {
+    if (!saver) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (saver.busy()) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [saver]);
+
+  useEffect(() => {
     dataRef.current = data;
-    if (!canSave) return;
-    try {
-      saveStoredData(storage!, data);
-      setStorageError(null);
-    } catch (error) {
-      // Usually QuotaExceededError (~5 MB per site); keep working in memory and warn the user.
-      console.error('Could not save family tree to localStorage', error);
-      setStorageError('Không lưu được vào trình duyệt (có thể đã đầy bộ nhớ, thường do nhiều ảnh tải lên). Thay đổi mới sẽ mất khi tải lại trang — hãy tải bản sao lưu ngay và giảm bớt ảnh.');
-    }
+    // Nothing is saved until the stored copy has been loaded, so the empty start never overwrites it.
+    if (!saver) return;
+    void saver.save(data);
     // Once there is real data, ask the browser not to evict it under storage pressure.
     if (!persistRequested.current && !data.isSample && Object.keys(data.people).length > 0) {
       persistRequested.current = true;
       void requestPersistentStorage();
     }
-  }, [data, canSave, storage]);
+  }, [data, saver]);
 
-  const addPerson = useCallback((personData: Omit<Person, 'id'>) => {
+  const addPerson = useCallback((personData: Omit<Person, 'id'>): string => {
     // Generate the id outside the updater so StrictMode's double invocation yields the same person.
     const id = newId();
     setData(prev => ops.addPerson(prev, id, personData));
+    return id;
   }, []);
 
   const updatePerson = useCallback((id: string, personData: Partial<Person>) => {
@@ -172,23 +204,23 @@ export const useFamilyTree = () => {
   const startEmpty = useCallback(() => setData(ops.EMPTY_DATA), []);
 
   /** The raw text of a saved copy, e.g. the unreadable one that was set aside. */
-  const readStoredCopy = useCallback((key: string) => storage?.getItem(key) ?? null, [storage]);
+  const readStoredCopy = useCallback(async (key: string) => (await load?.tree?.store.get(key)) ?? null, [load]);
   const dismissStorageNotice = useCallback(() => setStorageNotice(null), []);
 
   const markBackedUp = useCallback(() => {
     const now = new Date();
-    recordBackup(storage, now);
+    recordBackup(webStorage, now);
     setLastBackupAt(now);
-  }, [storage]);
+  }, [webStorage]);
   const snoozeBackup = useCallback(() => {
-    snoozeBackupReminder(storage);
+    snoozeBackupReminder(webStorage);
     setReminderSnoozed(true);
-  }, [storage]);
+  }, [webStorage]);
   // Re-evaluated when the people change, so the nudge appears once the tree has grown.
   const backupReminder = useMemo(
-    () => !reminderSnoozed && shouldRemindBackup(storage, data),
+    () => !reminderSnoozed && shouldRemindBackup(webStorage, data),
     // lastBackupAt: a backup just taken hides the reminder.
-    [storage, data, reminderSnoozed, lastBackupAt],
+    [webStorage, data, reminderSnoozed, lastBackupAt],
   );
 
   // Memoized so consumers' effects and memos don't re-run on every render.
@@ -197,7 +229,7 @@ export const useFamilyTree = () => {
   const placeList = useMemo(() => Object.values(places) as Place[], [places]);
 
   return {
-    people, places, placeList, rootId, peopleList, isSample: !!data.isSample,
+    people, places, placeList, rootId, peopleList, isSample: !!data.isSample, isLoading: !load,
     addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship,
     addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials,
     replaceData, loadSampleData, startEmpty,

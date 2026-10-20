@@ -3,8 +3,8 @@
 Ứng dụng web quản lý gia phả: nhập thành viên, xem cây theo chi/phái, tra quan hệ họ hàng,
 theo dõi ngày giỗ (âm lịch), sinh nhật, kỷ niệm cưới.
 
-Ứng dụng chạy hoàn toàn trên trình duyệt; dữ liệu lưu trong `localStorage` của trình duyệt
-đang dùng. **Hãy sao lưu định kỳ** (nút tải xuống trên thanh công cụ → *Tải bản sao lưu*),
+Ứng dụng chạy hoàn toàn trên trình duyệt; dữ liệu lưu trong IndexedDB của trình duyệt đang dùng
+(không giới hạn 5 MB như `localStorage`, nên chứa được nhiều ảnh). **Hãy sao lưu định kỳ** (nút tải xuống trên thanh công cụ → *Tải bản sao lưu*),
 vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
 
 ## Tính năng
@@ -44,7 +44,10 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
   xếp và nhóm theo đời hoặc chi; xuất Excel (CSV).
 - **Cây gia phả**: tên lớn, vai vế chữ nghiêng nhỏ (tự tính: Thủy tổ, Trưởng nam, Út nữ, Vợ cả của…;
   hoặc tự ghi ở ô *Vai vế*), nhãn *Đời N* bên trái, thu gọn/mở từng nhánh, tìm và nhảy tới một người,
-  toàn màn hình; mở ở mức phóng đọc được, *Xem toàn cây* để thấy hết.
+  toàn màn hình; mở ở mức phóng đọc được, *Xem toàn cây* để thấy hết. Nút tải xuống / máy in ở
+  góc phải dưới cây xuất **ảnh PNG toàn cây** hoặc **in / lưu PDF** (khổ ngang).
+- **Dựng cây từ dưới lên**: trong hồ sơ, tab *Gia đình* có *＋ Thêm cha* / *＋ Thêm mẹ*; khi người
+  đang là gốc có thêm cha mẹ thì gốc tự lùi lên người mới.
 - **Mộ phần & nơi thờ tự** (tab *Bản đồ*): với mỗi người đã mất, lưu nghĩa trang/khu mộ, vị trí
   trong khu mộ, loại mộ, ngày cải táng, tọa độ ngôi mộ; nơi thờ (nhà thờ họ, từ đường, chùa, nhà
   riêng) và người giữ hương hỏa. Địa điểm dùng chung cho nhiều người, có tọa độ, địa chỉ, người
@@ -69,8 +72,11 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
     người đã mất chưa có vị trí (không đổi vị trí đã nhập) — để thử tính năng với dữ liệu sẵn có.
   - Trên cây gia phả, người đã mất hiện ngày giỗ âm lịch; thông tin mộ phần và thờ tự nằm trong
     hồ sơ chi tiết của từng người.
-- **Dữ liệu**: sao lưu/khôi phục JSON; xuất và nhập GEDCOM 5.5.1 (giữ con nuôi, ngày cưới, chi/phái,
-  ảnh) để trao đổi với các phần mềm gia phả khác.
+- **Dữ liệu**: sao lưu/khôi phục JSON; xuất và nhập GEDCOM 5.5.1 để trao đổi với phần mềm gia phả
+  khác. Tệp GEDCOM do app xuất mang đủ dữ liệu của app: thẻ chuẩn cho tên, ngày (cả ngày thiếu,
+  `ABT`), con nuôi, ngày cưới, vai vế (`TITL`), mộ (`BURI/PLAC/MAP`), nhà ở (`RESI` có địa chỉ, điện
+  thoại, tọa độ); thẻ riêng (phần mềm khác bỏ qua) cho ngày giỗ âm lịch, chi, ảnh tải lên, thờ tự,
+  liên hệ và bản ghi khu mộ / nơi thờ có tọa độ.
 
 ### An toàn dữ liệu
 
@@ -80,6 +86,9 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
   cấp khi mở (`utils/schema.ts`). Dữ liệu do bản app mới hơn ghi thì để nguyên, không ghi đè.
 - Nếu dữ liệu trong trình duyệt bị hỏng, bản gốc được cất sang khóa `familyTreeData.unreadable-…` và
   có nút *Tải bản gốc*; không còn chỗ để cất thì app ngừng lưu thay vì ghi đè.
+- Gia phả lưu bởi các bản cũ (trong `localStorage`) được tự chuyển sang IndexedDB lần đầu mở; bản
+  cũ chỉ bị xoá sau khi bản mới đọc lại khớp. Trình duyệt không cho dùng IndexedDB thì app quay về
+  `localStorage`. Đóng trang lúc đang ghi dở thì trình duyệt hỏi lại.
 - Xoá thành viên có nút *Hoàn tác* trong vài giây sau khi xoá.
 - Nhắc tải bản sao lưu khi gia phả có từ 5 người mà chưa sao lưu hoặc đã hơn 30 ngày; app xin trình
   duyệt giữ bộ nhớ lâu dài (`navigator.storage.persist`).
@@ -123,7 +132,8 @@ Thư mục `dist/` sau khi build là trang tĩnh, triển khai được lên b�
 | --- | --- |
 | `hooks/useFamilyTree.ts` | Trạng thái gia phả, hoàn tác xoá, nhắc sao lưu |
 | `utils/treeOps.ts` | Thêm/sửa/xoá người và địa điểm (hàm thuần) |
-| `utils/storage.ts`, `utils/schema.ts` | Đọc/ghi `localStorage`, cất bản hỏng, phiên bản và nâng cấp dữ liệu |
+| `utils/storage.ts`, `utils/schema.ts` | Đọc/ghi IndexedDB (dự phòng `localStorage`), cất bản hỏng, phiên bản và nâng cấp dữ liệu |
+| `utils/treeImage.ts` | Xuất ảnh PNG toàn cây, in cây |
 | `utils/sampleData.ts` | Gia phả mẫu |
 | `components/` | Giao diện: cây, danh sách, sự kiện, dòng thời gian, bảng tin, các hộp thoại |
 | `utils/layout.ts` | Dựng đồ thị cây (đơn vị vợ chồng) và xếp vị trí bằng dagre |
@@ -131,7 +141,7 @@ Thư mục `dist/` sau khi build là trang tĩnh, triển khai được lên b�
 | `utils/lunarCalendar.ts` | Chuyển đổi âm – dương lịch, can chi |
 | `utils/marriage.ts` | Ngày cưới theo từng cuộc hôn nhân |
 | `utils/dates.ts` | Ngày đầy đủ/thiếu, tuổi, còn sống hay đã mất, ngày giỗ của một người |
-| `utils/gedcom.ts`, `utils/backup.ts` | Nhập/xuất GEDCOM (mộ phần qua `BURI/PLAC/MAP`), sao lưu/khôi phục JSON |
+| `utils/gedcom.ts`, `utils/backup.ts` | Nhập/xuất GEDCOM, sao lưu/khôi phục JSON |
 | `utils/geo.ts` | Đọc tọa độ (số, độ-phút-giây, link Google Maps), vị trí mộ, link chỉ đường |
 | `tests/` | Kiểm thử Vitest cho các hàm trong `utils/` |
 | `components/map/` | Bản đồ (Leaflet, tải khi mở tab), chọn tọa độ, form địa điểm, phần mộ phần/thờ tự trong form |

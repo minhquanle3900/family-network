@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Gender, GraveType, People, PlaceKind, Places } from '../types';
+import { Gender, GraveType, HomeKind, People, PlaceKind, Places } from '../types';
 import { exportToGedcom, importFromGedcom } from '../utils/gedcom';
 import { createSampleData } from '../utils/sampleData';
 import { familyPeople, person } from './fixtures';
@@ -63,12 +63,31 @@ describe('GEDCOM export and import', () => {
     expect(result.people.b.burial?.placeId).toBe(a.placeId);
   });
 
-  it('round-trips the whole sample family without losing people or links', () => {
+  it('round-trips the whole sample family, places, homes and worship included', () => {
     const sample = createSampleData();
     const back = roundTrip(sample.people, sample.places);
-    expect(Object.keys(back.people).sort()).toEqual(Object.keys(sample.people).sort());
+    const sortSpouses = (people: People) => Object.fromEntries(Object.entries(people).map(([id, p]) => [id, { ...p, spouseIds: p.spouseIds && [...p.spouseIds].sort() }]));
+    expect(sortSpouses(back.people)).toEqual(sortSpouses(sample.people));
+    expect(back.places).toEqual(sample.places);
     expect(back.rootId).toBe('1');
     expect(back.warnings).toEqual([]);
+  });
+
+  it('keeps titles, contacts, homes and uploaded photos', () => {
+    const photo = `data:image/jpeg;base64,${'A'.repeat(1000)}`;
+    const people: People = {
+      a: person('a', Gender.Male, {
+        title: 'Trưởng tộc',
+        photoUrl: photo,
+        contact: { phones: [{ number: '0912 345 678', label: 'Di động' }], email: 'a@example.com', socials: [{ network: 'zalo', value: '0912345678' }] },
+        homes: [{ id: 'h1', kind: HomeKind.Hometown, address: 'Thôn Đông\nXã Mẫu', location: { lat: 20.5, lng: 105.9 }, phone: '0241', note: 'Gần đình', primary: true }],
+      }),
+    };
+    const ged = exportToGedcom(people);
+    expect(ged.split('\n').every((line) => line.length <= 255)).toBe(true);
+    expect(ged).toContain('1 TITL Trưởng tộc');
+    expect(ged).toContain('1 RESI');
+    expect(importFromGedcom(ged).people.a).toEqual(people.a);
   });
 });
 

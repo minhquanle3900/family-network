@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
 import { useFamilyTree } from './hooks/useFamilyTree';
 import { useDialogs } from './components/ui/DialogProvider';
-import { Person } from './types';
+import { Gender, Person } from './types';
 import MemberFormModal from './components/MemberFormModal';
 import MemberDetailsModal from './components/MemberDetailsModal';
 import PlusIcon from './components/icons/PlusIcon';
@@ -44,7 +44,7 @@ const NAV_ITEMS: { mode: ViewMode; label: string; shortLabel: string; Icon: Reac
 
 const App: React.FC = () => {
   const {
-    people, places, placeList, rootId, peopleList, isSample,
+    people, places, placeList, rootId, peopleList, isSample, isLoading,
     addPerson, updatePerson, deletePerson, getPerson, getBranchFounders, findRelationship,
     addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials,
     replaceData, loadSampleData, startEmpty,
@@ -64,6 +64,8 @@ const App: React.FC = () => {
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [viewingPerson, setViewingPerson] = useState<Person | null>(null);
   const [defaultParentIds, setDefaultParentIds] = useState<{ fatherId?: string; motherId?: string } | undefined>(undefined);
+  /** Set while adding the father or mother of someone (from their profile). */
+  const [parentOf, setParentOf] = useState<{ child: Person; role: 'father' | 'mother' } | undefined>(undefined);
   
   const [searchQuery, setSearchQuery] = useState('');
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -171,6 +173,7 @@ const App: React.FC = () => {
     setEditingPerson(null);
     setViewingPerson(null);
     setDefaultParentIds(undefined);
+    setParentOf(undefined);
     // Reset linking state and mode after relationship modal is closed
     setLinkingState({ person1: null, person2: null });
     setIsLinkingMode(false);
@@ -227,6 +230,14 @@ const App: React.FC = () => {
     handleAddChild(fatherId, motherId);
   }, [handleAddChild]);
 
+  const handleAddParent = useCallback((child: Person, role: 'father' | 'mother') => {
+    setIsDetailsOpen(false);
+    setEditingPerson(null);
+    setDefaultParentIds(undefined);
+    setParentOf({ child, role });
+    setIsFormOpen(true);
+  }, []);
+
   const handleNodeClick = useCallback((person: Person) => {
      if (isLinkingMode) {
         handleNodeSelectionForRelationship(person);
@@ -240,10 +251,18 @@ const App: React.FC = () => {
     if ('id' in personData) {
       updatePerson(personData.id, personData);
     } else {
-      addPerson(personData);
+      const id = addPerson(personData);
+      // A new father or mother: the gender chosen in the form decides which link it fills,
+      // and an existing parent is never replaced.
+      const child = parentOf && people[parentOf.child.id];
+      if (child) {
+        const asMother = personData.gender === Gender.Female;
+        if (asMother ? !child.motherId : !child.fatherId) updatePerson(child.id, asMother ? { motherId: id } : { fatherId: id });
+        else notify({ message: `${child.name} đã có ${asMother ? 'mẹ' : 'cha'}; người mới chưa được nối.`, tone: 'info' });
+      }
     }
     handleCloseModals();
-  }, [addPerson, updatePerson, handleCloseModals]);
+  }, [addPerson, updatePerson, handleCloseModals, parentOf, people, notify]);
   
   const handleDelete = useCallback(async (id: string) => {
     const person = people[id];
@@ -304,8 +323,8 @@ const App: React.FC = () => {
     markBackedUp();
   }, [people, places, rootId, isSample, markBackedUp]);
 
-  const handleDownloadStoredCopy = useCallback((key: string) => {
-    const raw = readStoredCopy(key);
+  const handleDownloadStoredCopy = useCallback(async (key: string) => {
+    const raw = await readStoredCopy(key);
     if (raw === null) {
       notify({ message: 'Không còn bản gốc trong trình duyệt.', tone: 'error' });
       return;
@@ -403,7 +422,7 @@ const App: React.FC = () => {
         <div className="h-14 md:h-16 px-3 md:px-6 flex items-center gap-2 md:gap-3">
           <button onClick={() => setViewMode('tree')} className="flex items-center gap-2 shrink-0" title="Về cây gia phả">
             <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-red-600 text-white font-bold flex items-center justify-center shadow-sm font-serif">Gia</span>
-            <span className="hidden xl:block text-left leading-tight">
+            <span className="hidden 2xl:block text-left leading-tight">
               <span className="block font-bold text-gray-900">Gia phả</span>
               <span className="block text-xs text-gray-500 max-w-[10rem] truncate">{rootPerson ? `Dòng họ ${rootPerson.name}` : 'Dòng họ'}</span>
             </span>
@@ -417,9 +436,10 @@ const App: React.FC = () => {
                 aria-current={viewMode === mode ? 'page' : undefined}
                 className={`flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition ${viewMode === mode ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'}`}
                 title={label}
+                aria-label={label}
               >
                 <Icon className="w-4.5 h-4.5" />
-                <span className="hidden lg:inline">{label}</span>
+                <span className="hidden xl:inline">{label}</span>
               </button>
             ))}
           </nav>
@@ -628,7 +648,9 @@ const App: React.FC = () => {
           )}
 
           <main className="w-full">
-              {peopleList.length === 0 ? (
+              {isLoading ? (
+                  <div className="py-24 text-center text-gray-500" role="status">Đang mở gia phả…</div>
+              ) : peopleList.length === 0 ? (
                   <WelcomeScreen
                       onCreate={handleOpenAddForm}
                       onRestore={() => handleChooseImport('json')}
@@ -743,6 +765,7 @@ const App: React.FC = () => {
         initialData={editingPerson}
         people={people}
         defaultParentIds={defaultParentIds}
+        parentOf={parentOf}
         places={places}
         onAddPlace={addPlace}
       />
@@ -759,6 +782,7 @@ const App: React.FC = () => {
         findRelationship={findRelationship}
         onEdit={handleEditFromDetails}
         onAddChild={handleAddChildFromDetails}
+        onAddParent={handleAddParent}
         onSetRoot={handleSetDisplayRoot}
         onShowOnMap={handleShowOnMap}
         onMarkGrave={handleMarkGrave}

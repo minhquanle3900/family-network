@@ -30,6 +30,8 @@ interface MemberDetailsModalProps {
   findRelationship: (id1: string, id2: string) => string;
   onEdit: (person: Person) => void;
   onAddChild: (fatherId?: string, motherId?: string) => void;
+  /** Add a new person as this person's father or mother. */
+  onAddParent: (child: Person, role: 'father' | 'mother') => void;
   onSetRoot: (id: string) => void;
   onShowOnMap: (person: Person) => void;
   /** Open the map in "click to mark the grave" mode for this person. */
@@ -75,7 +77,7 @@ const Fact: React.FC<{ label: string; value?: React.ReactNode; hint?: React.Reac
 
 const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
   isOpen, onClose, person, people, places, rootId, getPerson, findRelationship,
-  onEdit, onAddChild, onSetRoot, onShowOnMap, onMarkGrave, onHighlightPath, roles, initialTab = 'overview', initialRelationTargetId,
+  onEdit, onAddChild, onAddParent, onSetRoot, onShowOnMap, onMarkGrave, onHighlightPath, roles, initialTab = 'overview', initialRelationTargetId,
 }) => {
   // The modal can walk through relatives; `history` holds the people visited before.
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -291,11 +293,18 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
 
           {tab === 'family' && (
             <>
-              {family.parents.length > 0 && (
-                <Section title="Cha mẹ">
-                  <div className="grid sm:grid-cols-2 gap-2">{family.parents.map(({ p, label }) => <RelativeCard key={p.id + label} p={p} label={label} />)}</div>
-                </Section>
-              )}
+              <Section title="Cha mẹ">
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {family.parents.map(({ p, label }) => <RelativeCard key={p.id + label} p={p} label={label} />)}
+                  {/* Building the tree upwards: missing parents can be added right here. */}
+                  {!current.fatherId && (
+                    <button onClick={() => onAddParent(current, 'father')} className="rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-blue-400 hover:text-blue-700">＋ Thêm cha</button>
+                  )}
+                  {!current.motherId && (
+                    <button onClick={() => onAddParent(current, 'mother')} className="rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-pink-400 hover:text-pink-700">＋ Thêm mẹ</button>
+                  )}
+                </div>
+              </Section>
               {family.spouses.length > 0 && (
                 <Section title="Vợ / chồng" count={family.spouses.length}>
                   <div className="grid sm:grid-cols-2 gap-2">

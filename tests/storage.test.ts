@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Gender } from '../types';
 import { detectSchemaVersion, migrateData, SCHEMA_VERSION, SchemaError } from '../utils/schema';
 import {
-  loadStoredData, PRESERVED_PREFIX, readLastBackup, recordBackup, saveStoredData, shouldRemindBackup, snoozeBackupReminder, STORAGE_KEY,
+  createSaver, fromWebStorage, loadStoredData, moveLegacyCopy, PRESERVED_PREFIX, readLastBackup, recordBackup, saveStoredData,
+  shouldRemindBackup, snoozeBackupReminder, STORAGE_KEY,
 } from '../utils/storage';
 import { createBackup, parseBackup, validatePeople } from '../utils/backup';
 import { createSampleData } from '../utils/sampleData';
@@ -52,19 +53,19 @@ describe('schema migrations', () => {
 });
 
 describe('loadStoredData', () => {
-  it('reports an empty browser', () => {
-    expect(loadStoredData(memoryStorage())).toEqual({ kind: 'empty' });
+  it('reports an empty browser', async () => {
+    expect(await loadStoredData(fromWebStorage(memoryStorage()))).toEqual({ kind: 'empty' });
   });
 
-  it('loads and migrates saved data', () => {
-    const result = loadStoredData(memoryStorage({ [STORAGE_KEY]: JSON.stringify(v2) }));
+  it('loads and migrates saved data', async () => {
+    const result = await loadStoredData(fromWebStorage(memoryStorage({ [STORAGE_KEY]: JSON.stringify(v2) })));
     expect(result.kind).toBe('loaded');
     if (result.kind === 'loaded') expect(result.data.people.a.weddingDates).toEqual({ b: '1950-02-03' });
   });
 
-  it('sets an unreadable copy aside instead of deleting it', () => {
+  it('sets an unreadable copy aside instead of deleting it', async () => {
     const storage = memoryStorage({ [STORAGE_KEY]: '{"people": broken' });
-    const result = loadStoredData(storage, new Date('2026-10-20T07:00:00Z'));
+    const result = await loadStoredData(fromWebStorage(storage), new Date('2026-10-20T07:00:00Z'));
     expect(result).toMatchObject({ kind: 'unreadable', newerVersion: false });
     const key = result.kind === 'unreadable' ? result.preservedKey! : '';
     expect(key.startsWith(PRESERVED_PREFIX)).toBe(true);
@@ -72,25 +73,79 @@ describe('loadStoredData', () => {
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it('keeps the copy in place when it cannot be set aside', () => {
+  it('keeps the copy in place when it cannot be set aside', async () => {
     const storage = memoryStorage({ [STORAGE_KEY]: 'not json' }, 1);
-    const result = loadStoredData(storage);
+    const result = await loadStoredData(fromWebStorage(storage));
     expect(result).toMatchObject({ kind: 'unreadable', preservedKey: null });
     expect(storage.getItem(STORAGE_KEY)).toBe('not json');
   });
 
-  it('leaves data from a newer app version untouched', () => {
+  it('leaves data from a newer app version untouched', async () => {
     const newer = JSON.stringify({ schemaVersion: 99, people: {}, rootId: null });
     const storage = memoryStorage({ [STORAGE_KEY]: newer });
-    expect(loadStoredData(storage)).toMatchObject({ kind: 'unreadable', preservedKey: null, newerVersion: true });
+    expect(await loadStoredData(fromWebStorage(storage))).toMatchObject({ kind: 'unreadable', preservedKey: null, newerVersion: true });
     expect([...storage.items.keys()]).toEqual([STORAGE_KEY]);
   });
 
-  it('saves with the schema version and reads it back', () => {
+  it('saves with the schema version and reads it back', async () => {
     const storage = memoryStorage();
-    saveStoredData(storage, familyData());
+    await saveStoredData(fromWebStorage(storage), familyData());
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!).schemaVersion).toBe(SCHEMA_VERSION);
-    expect(loadStoredData(storage)).toEqual({ kind: 'loaded', data: familyData() });
+    expect(await loadStoredData(fromWebStorage(storage))).toEqual({ kind: 'loaded', data: familyData() });
+  });
+});
+
+describe('moving to IndexedDB', () => {
+  it('moves the localStorage copy once it reads back identical', async () => {
+    const legacy = memoryStorage({ [STORAGE_KEY]: JSON.stringify(v2) });
+    const target = memoryStorage();
+    expect(await moveLegacyCopy(fromWebStorage(target), legacy)).toBe(true);
+    expect(target.getItem(STORAGE_KEY)).toBe(JSON.stringify(v2));
+    expect(legacy.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it('never overwrites a tree already in IndexedDB', async () => {
+    const legacy = memoryStorage({ [STORAGE_KEY]: 'old' });
+    const target = memoryStorage({ [STORAGE_KEY]: 'new' });
+    expect(await moveLegacyCopy(fromWebStorage(target), legacy)).toBe(false);
+    expect([target.getItem(STORAGE_KEY), legacy.getItem(STORAGE_KEY)]).toEqual(['new', 'old']);
+  });
+
+  it('keeps the old copy when the new store fails', async () => {
+    const legacy = memoryStorage({ [STORAGE_KEY]: 'x' });
+    await expect(moveLegacyCopy(fromWebStorage(memoryStorage({}, 0)), legacy)).rejects.toThrow();
+    expect(legacy.getItem(STORAGE_KEY)).toBe('x');
+  });
+});
+
+describe('createSaver', () => {
+  it('writes only the newest tree while a write is running', async () => {
+    const writes: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const store = {
+      get: async () => null,
+      remove: async () => {},
+      set: async (_key: string, value: string) => { writes.push(JSON.parse(value).rootId); if (writes.length === 1) await gate; },
+    };
+    const results: unknown[] = [];
+    const saver = createSaver(store, (error) => results.push(error));
+    const first = saver.save({ ...familyData(), rootId: 'a' });
+    void saver.save({ ...familyData(), rootId: 'b' });
+    void saver.save({ ...familyData(), rootId: 'c' });
+    expect(saver.busy()).toBe(true);
+    release();
+    await first;
+    expect(writes).toEqual(['a', 'c']);
+    expect(results).toEqual([null]);
+    expect(saver.busy()).toBe(false);
+  });
+
+  it('reports a failed write', async () => {
+    const results: unknown[] = [];
+    const saver = createSaver(fromWebStorage(memoryStorage({}, 0)), (error) => results.push(error));
+    await saver.save(familyData());
+    expect(results[0]).toBeInstanceOf(DOMException);
   });
 });
 

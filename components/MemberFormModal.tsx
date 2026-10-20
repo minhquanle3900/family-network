@@ -19,6 +19,8 @@ interface MemberFormModalProps {
   initialData?: Person | null;
   people: People;
   defaultParentIds?: { fatherId?: string; motherId?: string };
+  /** Adding the father or mother of someone already in the tree. */
+  parentOf?: { child: Person; role: 'father' | 'mother' };
   places: Places;
   onAddPlace: (data: Omit<Place, 'id'>) => string;
 }
@@ -40,7 +42,7 @@ const getDescendantIds = (people: People, id: string): Set<string> => {
   return result;
 };
 
-const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSubmit, initialData, people, defaultParentIds, places, onAddPlace }) => {
+const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSubmit, initialData, people, defaultParentIds, parentOf, places, onAddPlace }) => {
   const [formData, setFormData] = useState<Partial<Person>>({});
   const [errors, setErrors] = useState<string[]>([]);
   /** Date fields whose text is not a valid date yet. */
@@ -68,7 +70,7 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
       setFormData({ ...initialData, weddingDates, weddingDate: undefined });
     } else {
       setFormData({
-        gender: Gender.Male,
+        gender: parentOf?.role === 'mother' ? Gender.Female : Gender.Male,
         fatherId: defaultParentIds?.fatherId,
         motherId: defaultParentIds?.motherId,
         spouseIds: [],
@@ -77,7 +79,7 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
       });
     }
     // `people` is deliberately left out: re-initialising while the form is open would wipe edits.
-  }, [initialData, defaultParentIds, isOpen]);
+  }, [initialData, defaultParentIds, parentOf, isOpen]);
 
   const peopleList = useMemo(() => Object.values(people) as Person[], [people]);
   // A person's own descendants can never be their parent.
@@ -209,8 +211,8 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
       open
       onClose={onClose}
       size="lg"
-      title={initialData ? `Sửa thông tin: ${initialData.name}` : 'Thêm thành viên mới'}
-      subtitle={initialData ? 'Các thay đổi được lưu khi bấm "Lưu"' : 'Chỉ cần tên; các mục khác có thể bổ sung sau'}
+      title={initialData ? `Sửa thông tin: ${initialData.name}` : parentOf ? `Thêm ${parentOf.role === 'father' ? 'cha' : 'mẹ'} của ${parentOf.child.name}` : 'Thêm thành viên mới'}
+      subtitle={initialData ? 'Các thay đổi được lưu khi bấm "Lưu"' : parentOf ? 'Người mới sẽ được nối làm cha/mẹ ruột theo giới tính chọn bên dưới' : 'Chỉ cần tên; các mục khác có thể bổ sung sau'}
       padded={false}
       footer={
         <>

@@ -22,6 +22,9 @@ import { deathLunarOf, isDeceased, lifeYears } from '../utils/dates';
 import { buildFamilyGraph, FamilyEdgeKind, NODE_HEIGHT, NODE_WIDTH } from '../utils/layout';
 import FamilyNode, { FamilyNodeData } from './FamilyNode';
 import PersonAvatar from './PersonAvatar';
+import { useDialogs } from './ui/DialogProvider';
+import { downloadDataUrl } from '../utils/backup';
+import { splitNameNote } from '../utils/familyRoles';
 
 interface ReactFlowFamilyTreeProps {
   rootId: string;
@@ -114,7 +117,9 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   rootGeneration,
   roles,
 }) => {
-  const { fitView, setCenter, getZoom } = useReactFlow();
+  const { fitView, setCenter, getZoom, getNodes } = useReactFlow();
+  const { notify } = useDialogs();
+  const [exporting, setExporting] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -277,6 +282,26 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
 
   const visibleCount = Object.keys(graph.positions).length;
 
+  /** Picture of the whole tree being shown, to download or print (and save as PDF). */
+  const exportTree = async (action: 'download' | 'print') => {
+    const viewport = wrapperRef.current?.querySelector<HTMLElement>('.react-flow__viewport');
+    if (!viewport || exporting) return;
+    setExporting(true);
+    try {
+      // Loaded on first use: the image library is only needed here.
+      const { printImage, renderTreeImage } = await import('../utils/treeImage');
+      const image = await renderTreeImage(viewport, getNodes());
+      const title = `Cây gia phả — nhánh ${splitNameNote(people[rootId]?.name ?? '').main}`;
+      if (action === 'print') printImage(image, title);
+      else downloadDataUrl(image, `cay_gia_pha_${new Date().toISOString().slice(0, 10)}.png`);
+    } catch (error) {
+      console.error('Tree export failed', error);
+      notify({ message: 'Không tạo được ảnh cây', detail: 'Thử thu gọn bớt nhánh hoặc dùng máy tính.', tone: 'error' });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div ref={wrapperRef} className="w-full h-full bg-slate-50">
       <ReactFlow
@@ -302,6 +327,16 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
                 : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
             </svg>
           </ControlButton>
+          <ControlButton onClick={() => exportTree('download')} title="Tải ảnh cây (PNG)" aria-label="Tải ảnh cây" disabled={exporting}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+            </svg>
+          </ControlButton>
+          <ControlButton onClick={() => exportTree('print')} title="In cây gia phả / lưu PDF" aria-label="In cây gia phả" disabled={exporting}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z" />
+            </svg>
+          </ControlButton>
         </Controls>
         <MiniMap
           pannable
@@ -314,7 +349,7 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
         />
 
         {/* Search on the canvas: centres and pulses the person found. */}
-        <Panel position="top-left" className="w-72">
+        <Panel position="top-left" className="w-[calc(100%-9rem)] max-w-72">
           <div className="relative">
             <input
               type="search"
