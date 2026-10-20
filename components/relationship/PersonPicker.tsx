@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Person } from '../../types';
 import PersonAvatar from '../PersonAvatar';
 import { lifeYears } from '../../utils/dates';
@@ -42,6 +42,13 @@ const PersonPicker: React.FC<PersonPickerProps> = ({ people, excludeId, placehol
     return [...starts, ...contains].slice(0, MAX_RESULTS);
   }, [index, excludeId, query]);
 
+  // In a long form (bottom of a phone screen) the suggestions would open below the fold.
+  const listRef = useRef<HTMLUListElement>(null);
+  const hasQuery = query.length > 0;
+  useEffect(() => {
+    if (hasQuery) listRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [hasQuery, results.length]);
+
   const pick = (person: Person) => {
     onPick(person);
     setQuery('');
@@ -66,7 +73,7 @@ const PersonPicker: React.FC<PersonPickerProps> = ({ people, excludeId, placehol
         aria-label={ariaLabel ?? placeholder}
       />
       {query && (
-        <ul className="absolute z-20 mt-1 w-full bg-white rounded-lg shadow-lg border max-h-72 overflow-auto" role="listbox">
+        <ul ref={listRef} className="absolute z-20 mt-1 w-full bg-white rounded-lg shadow-lg border max-h-72 overflow-auto" role="listbox">
           {results.length === 0 && <li className="px-3 py-2 text-sm text-gray-500">Không tìm thấy.</li>}
           {results.map((p, i) => (
             <li key={p.id} role="option" aria-selected={i === active}>

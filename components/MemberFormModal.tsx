@@ -23,6 +23,8 @@ interface MemberFormModalProps {
   defaultParentIds?: { fatherId?: string; motherId?: string };
   /** Adding the father or mother of someone already in the tree. */
   parentOf?: { child: Person; role: 'father' | 'mother' };
+  /** Adding the husband or wife of someone already in the tree. */
+  spouseOf?: Person;
   places: Places;
   onAddPlace: (data: Omit<Place, 'id'>) => string;
 }
@@ -44,7 +46,7 @@ const getDescendantIds = (people: People, id: string): Set<string> => {
   return result;
 };
 
-const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSubmit, initialData, people, defaultParentIds, parentOf, places, onAddPlace }) => {
+const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSubmit, initialData, people, defaultParentIds, parentOf, spouseOf, places, onAddPlace }) => {
   const [formData, setFormData] = useState<Partial<Person>>({});
   const [errors, setErrors] = useState<string[]>([]);
   /** Date fields whose text is not a valid date yet. */
@@ -72,16 +74,16 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
       setFormData({ ...initialData, weddingDates, weddingDate: undefined });
     } else {
       setFormData({
-        gender: parentOf?.role === 'mother' ? Gender.Female : Gender.Male,
+        gender: parentOf?.role === 'mother' || spouseOf?.gender === Gender.Male ? Gender.Female : Gender.Male,
         fatherId: defaultParentIds?.fatherId,
         motherId: defaultParentIds?.motherId,
-        spouseIds: [],
+        spouseIds: spouseOf ? [spouseOf.id] : [],
         weddingDates: {},
         branch: '',
       });
     }
     // `people` is deliberately left out: re-initialising while the form is open would wipe edits.
-  }, [initialData, defaultParentIds, parentOf, isOpen]);
+  }, [initialData, defaultParentIds, parentOf, spouseOf, isOpen]);
 
   const peopleList = useMemo(() => Object.values(people) as Person[], [people]);
   const getPerson = (id: string) => people[id];
@@ -214,7 +216,10 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
       open
       onClose={onClose}
       size="lg"
-      title={initialData ? `Sửa thông tin: ${initialData.name}` : parentOf ? `Thêm ${parentOf.role === 'father' ? 'cha' : 'mẹ'} của ${parentOf.child.name}` : 'Thêm thành viên mới'}
+      title={initialData ? `Sửa thông tin: ${initialData.name}`
+        : parentOf ? `Thêm ${parentOf.role === 'father' ? 'cha' : 'mẹ'} của ${parentOf.child.name}`
+        : spouseOf ? `Thêm ${spouseOf.gender === Gender.Female ? 'chồng' : 'vợ'} của ${spouseOf.name}`
+        : 'Thêm thành viên mới'}
       subtitle={initialData ? 'Các thay đổi được lưu khi bấm "Lưu"' : parentOf ? 'Người mới sẽ được nối làm cha/mẹ ruột theo giới tính chọn bên dưới' : 'Chỉ cần tên; các mục khác có thể bổ sung sau'}
       padded={false}
       footer={

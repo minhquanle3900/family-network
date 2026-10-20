@@ -1,5 +1,6 @@
 import { toPng } from 'html-to-image';
 import { getRectOfNodes, Node } from 'reactflow';
+import { escapeHtml, printHtml } from './print';
 
 /** Browsers refuse canvases much beyond this (iOS Safari: ~16.7 million pixels). */
 const MAX_PIXELS = 16_000_000;
@@ -35,24 +36,7 @@ export const renderTreeImage = async (viewport: HTMLElement, nodes: Node[]): Pro
 };
 
 /** Prints an image on its own landscape page (the browser offers "Save as PDF" there too). */
-export const printImage = (dataUrl: string, title: string) => {
-  const frame = document.createElement('iframe');
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument!;
-  doc.open();
-  doc.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title></title>
+export const printImage = (dataUrl: string, title: string) => printHtml(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>@page{size:landscape;margin:10mm}body{margin:0;font-family:system-ui,sans-serif}
 h1{font-size:16pt;margin:0 0 6mm}img{max-width:100%;max-height:170mm;object-fit:contain}</style></head>
-<body><h1></h1><img alt=""></body></html>`);
-  doc.close();
-  doc.title = title;
-  doc.querySelector('h1')!.textContent = title;
-  const img = doc.querySelector('img')!;
-  img.onload = () => {
-    frame.contentWindow!.focus();
-    frame.contentWindow!.print();
-    setTimeout(() => frame.remove(), 1000);
-  };
-  img.src = dataUrl;
-};
+<body><h1>${escapeHtml(title)}</h1><img alt="" src="${escapeHtml(dataUrl)}"></body></html>`);

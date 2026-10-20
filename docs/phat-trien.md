@@ -39,6 +39,8 @@ Service worker chỉ đăng ký ở bản build, nên `npm run dev` không bị 
 | `utils/layout.ts` | Dựng đồ thị cây (đơn vị vợ chồng) và xếp vị trí kiểu tidy tree (tuyến tính, nghìn người vẫn tức thì) |
 | `utils/geo.ts` | Đọc tọa độ, vị trí mộ, link chỉ đường, lộ trình |
 | `utils/treeImage.ts` | Ảnh PNG toàn cây, in cây (tải khi dùng) |
+| `utils/familyBook.ts`, `utils/print.ts` | Sổ gia phả để in (HTML), in một tài liệu từ khung ẩn |
+| `utils/connectors.ts` | Đường nối của cây (một lớp SVG) |
 | `utils/pwa.ts`, `pwa/service-worker.js` | Đăng ký service worker, chạy offline, báo bản mới |
 | `utils/sampleData.ts`, `utils/sampleBurials.ts` | Gia phả mẫu, mộ phần và nơi thờ mẫu |
 | `tests/` | Kiểm thử Vitest cho `utils/` |

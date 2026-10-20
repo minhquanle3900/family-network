@@ -24,6 +24,8 @@ Lần đầu mở (hoặc khi gia phả trống) app hỏi cách bắt đầu:
   **ngày giỗ âm lịch** để vẫn được nhắc giỗ. Ai sinh quá 110 năm mà không có ngày mất được coi là đã
   mất ("Chưa rõ ngày mất").
 - Kiểm tra dữ liệu: ngày mất trước ngày sinh, cha mẹ sinh sau con, quan hệ vòng (con cháu làm cha mẹ).
+- Chọn cha mẹ, vợ/chồng, người giữ hương hỏa bằng ô tìm theo tên (gõ không dấu cũng được), dùng được
+  cả với gia phả hàng nghìn người.
 - Vai vế tự tính (Thủy tổ, Trưởng nam, Thứ nam, Út nữ, Vợ cả của…) hoặc tự ghi ở ô *Vai vế*.
 - **Liên hệ & nhà ở**: nhiều số điện thoại, email, Zalo, Facebook, Messenger, TikTok, Instagram,
   YouTube, Telegram, Viber; nhiều địa chỉ nhà (nhà riêng, quê quán, nơi làm việc) có vị trí bản đồ,
@@ -46,8 +48,8 @@ Lần đầu mở (hoặc khi gia phả trống) app hỏi cách bắt đầu:
 Bấm vào một người để mở hồ sơ, gồm các tab:
 
 - *Tổng quan*: ngày sinh/mất kèm âm lịch, tuổi, giỗ sắp tới, tiểu sử, cột mốc cuộc đời.
-- *Gia đình*: cha mẹ (thêm cha/mẹ còn thiếu), vợ/chồng, anh chị em, con, cháu — bấm để chuyển sang
-  hồ sơ người đó, có nút quay lại.
+- *Gia đình*: cha mẹ, vợ/chồng, anh chị em, con, cháu — bấm để chuyển sang hồ sơ người đó, có nút
+  quay lại. Nút *＋ Thêm cha*, *＋ Thêm mẹ*, *＋ Thêm vợ/chồng*, *＋ Thêm con* tạo người mới đã nối sẵn.
 - *Mộ & thờ tự*, *Trực hệ* (tổ tiên nội/ngoại tới đời kỵ và con cháu, tô sáng dòng trực hệ trên cây),
   *Liên hệ*, *Quan hệ* (chọn người thứ hai).
 
@@ -96,6 +98,13 @@ vào tháng thường cùng số; ngày 30 rơi vào tháng thiếu thì lùi v�
 
 Vì dùng UTC+7, lịch Việt Nam đôi khi lệch lịch Trung Quốc: Tết Ất Sửu là 21/1/1985 (Trung Quốc
 20/2/1985), Tết Đinh Hợi là 17/2/2007 (Trung Quốc 18/2/2007).
+
+## In sổ gia phả
+
+Menu dữ liệu (nút tải xuống) → *In sổ gia phả…* tạo bản in khổ A4 (lưu PDF được từ hộp thoại in):
+trang bìa và mỗi đời một chương. Mỗi người thuộc dòng họ có mã *đời.số* (ví dụ 3.5) và một mục gồm
+cha mẹ, ngày sinh/mất kèm âm lịch, ngày giỗ, tuổi thọ, chi, vợ/chồng (năm sinh mất, ngày cưới, ngày
+giỗ), con cái (kèm mã), mộ phần, nơi thờ và tiểu sử. Dâu, rể được ghi trong mục của người chồng/vợ.
 
 ## Dữ liệu và sao lưu
 

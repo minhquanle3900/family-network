@@ -32,6 +32,8 @@ interface MemberDetailsModalProps {
   onAddChild: (fatherId?: string, motherId?: string) => void;
   /** Add a new person as this person's father or mother. */
   onAddParent: (child: Person, role: 'father' | 'mother') => void;
+  /** Add a new person as this person's husband or wife. */
+  onAddSpouse: (person: Person) => void;
   onSetRoot: (id: string) => void;
   onShowOnMap: (person: Person) => void;
   /** Open the map in "click to mark the grave" mode for this person. */
@@ -77,7 +79,7 @@ const Fact: React.FC<{ label: string; value?: React.ReactNode; hint?: React.Reac
 
 const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
   isOpen, onClose, person, people, places, rootId, getPerson, findRelationship,
-  onEdit, onAddChild, onAddParent, onSetRoot, onShowOnMap, onMarkGrave, onHighlightPath, roles, initialTab = 'overview', initialRelationTargetId,
+  onEdit, onAddChild, onAddParent, onAddSpouse, onSetRoot, onShowOnMap, onMarkGrave, onHighlightPath, roles, initialTab = 'overview', initialRelationTargetId,
 }) => {
   // The modal can walk through relatives; `history` holds the people visited before.
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -305,16 +307,17 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                   )}
                 </div>
               </Section>
-              {family.spouses.length > 0 && (
-                <Section title="Vợ / chồng" count={family.spouses.length}>
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    {family.spouses.map((s) => {
-                      const wedding = getWeddingDate(current, s);
-                      return <RelativeCard key={s.id} p={s} label={s.gender === Gender.Female ? 'Vợ' : s.gender === Gender.Male ? 'Chồng' : 'Vợ/Chồng'} extra={wedding ? `cưới ${formatDate(wedding)}` : undefined} />;
-                    })}
-                  </div>
-                </Section>
-              )}
+              <Section title="Vợ / chồng" count={family.spouses.length || undefined}>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {family.spouses.map((s) => {
+                    const wedding = getWeddingDate(current, s);
+                    return <RelativeCard key={s.id} p={s} label={s.gender === Gender.Female ? 'Vợ' : s.gender === Gender.Male ? 'Chồng' : 'Vợ/Chồng'} extra={wedding ? `cưới ${formatDate(wedding)}` : undefined} />;
+                  })}
+                  <button onClick={() => onAddSpouse(current)} className="rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-rose-400 hover:text-rose-700">
+                    ＋ Thêm {current.gender === Gender.Female ? 'chồng' : current.gender === Gender.Male ? 'vợ' : 'vợ/chồng'}
+                  </button>
+                </div>
+              </Section>
               {family.siblings.length > 0 && (
                 <Section title="Anh chị em" count={family.siblings.length}>
                   <div className="grid sm:grid-cols-2 gap-2">{family.siblings.map((s) => <RelativeCard key={s.id} p={s} label={findRelationship(s.id, current.id)} />)}</div>
@@ -349,8 +352,10 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                   </div>
                 </Section>
               )}
-              {family.parents.length + family.spouses.length + family.children.length + family.siblings.length === 0 && (
-                <p className="text-sm text-gray-500">Chưa có thông tin gia đình. <button onClick={() => onEdit(current)} className="text-blue-600 hover:underline">Thêm cha mẹ, vợ/chồng…</button></p>
+              {family.children.length === 0 && (
+                <Section title="Con">
+                  <button onClick={addChild} className="w-full sm:w-1/2 rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-emerald-400 hover:text-emerald-700">＋ Thêm con</button>
+                </Section>
               )}
             </>
           )}

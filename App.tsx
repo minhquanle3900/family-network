@@ -67,6 +67,8 @@ const App: React.FC = () => {
   const [defaultParentIds, setDefaultParentIds] = useState<{ fatherId?: string; motherId?: string } | undefined>(undefined);
   /** Set while adding the father or mother of someone (from their profile). */
   const [parentOf, setParentOf] = useState<{ child: Person; role: 'father' | 'mother' } | undefined>(undefined);
+  /** Set while adding the husband or wife of someone (from their profile). */
+  const [spouseOf, setSpouseOf] = useState<Person | undefined>(undefined);
   
   const [searchQuery, setSearchQuery] = useState('');
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -186,6 +188,7 @@ const App: React.FC = () => {
     setViewingPerson(null);
     setDefaultParentIds(undefined);
     setParentOf(undefined);
+    setSpouseOf(undefined);
     // Reset linking state and mode after relationship modal is closed
     setLinkingState({ person1: null, person2: null });
     setIsLinkingMode(false);
@@ -247,6 +250,14 @@ const App: React.FC = () => {
     setEditingPerson(null);
     setDefaultParentIds(undefined);
     setParentOf({ child, role });
+    setIsFormOpen(true);
+  }, []);
+
+  const handleAddSpouse = useCallback((person: Person) => {
+    setIsDetailsOpen(false);
+    setEditingPerson(null);
+    setDefaultParentIds(undefined);
+    setSpouseOf(person);
     setIsFormOpen(true);
   }, []);
 
@@ -423,6 +434,13 @@ const App: React.FC = () => {
   const generations = useMemo(() => getGenerations(people, rootId), [people, rootId]);
   const generationCount = generations.size > 0 ? Math.max(...generations.values()) : 0;
   const familyRoles = useMemo(() => computeFamilyRoles(people, rootId), [people, rootId]);
+
+  const handlePrintBook = useCallback(async () => {
+    setIsDataMenuOpen(false);
+    // Loaded on first use, like the tree picture.
+    const [{ buildFamilyBook }, { printHtml }] = await Promise.all([import('./utils/familyBook'), import('./utils/print')]);
+    printHtml(buildFamilyBook({ people, places, rootId }, familyRoles));
+  }, [people, places, rootId, familyRoles]);
   const isCustomRoot = displayRootId && displayRootId !== rootId && !branchFounders.some(f => f.id === displayRootId);
   const customRootPerson = isCustomRoot ? getPerson(displayRootId) : null;
 
@@ -519,6 +537,11 @@ const App: React.FC = () => {
                 <button role="menuitem" onClick={() => handleChooseImport('json')} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
                   <span className="block font-semibold text-gray-800">Khôi phục từ bản sao lưu…</span>
                   <span className="block text-xs text-gray-500">Thay thế dữ liệu hiện tại</span>
+                </button>
+                <p className="px-3 pt-3 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide border-t mt-1">In ấn</p>
+                <button role="menuitem" onClick={handlePrintBook} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
+                  <span className="block font-semibold text-gray-800">In sổ gia phả…</span>
+                  <span className="block text-xs text-gray-500">Từng đời, ngày giỗ, vợ chồng, con cái, mộ phần · lưu được PDF</span>
                 </button>
                 <p className="px-3 pt-3 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide border-t mt-1">GEDCOM · phần mềm gia phả khác</p>
                 <button role="menuitem" onClick={handleExportGedcom} className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold text-gray-800 hover:bg-gray-100">Xuất tệp GEDCOM (.ged)</button>
@@ -778,6 +801,7 @@ const App: React.FC = () => {
         people={people}
         defaultParentIds={defaultParentIds}
         parentOf={parentOf}
+        spouseOf={spouseOf}
         places={places}
         onAddPlace={addPlace}
       />
@@ -795,6 +819,7 @@ const App: React.FC = () => {
         onEdit={handleEditFromDetails}
         onAddChild={handleAddChildFromDetails}
         onAddParent={handleAddParent}
+        onAddSpouse={handleAddSpouse}
         onSetRoot={handleSetDisplayRoot}
         onShowOnMap={handleShowOnMap}
         onMarkGrave={handleMarkGrave}
