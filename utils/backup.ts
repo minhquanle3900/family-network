@@ -1,19 +1,14 @@
-import { People, Person, Gender, Places, Place, PlaceKind } from '../types';
+import { FamilyTreeData, Person, Gender, Place, PlaceKind } from '../types';
 import { isValidLatLng } from './geo';
+import { detectSchemaVersion, migrateData, SCHEMA_VERSION } from './schema';
 
-export interface FamilyTreeData {
-  people: People;
-  /** Cemeteries and places of worship (added in backup version 2). */
-  places: Places;
-  rootId: string | null;
-}
+export type { FamilyTreeData } from '../types';
 
 const BACKUP_FORMAT = 'gia-pha-backup';
-/** v2 added `places` plus per-person `burial` / `worship`; v1 files still load. */
-const BACKUP_VERSION = 2;
 
+/** Backup file: the tree wrapped with its schema version (see utils/schema.ts); older files are migrated on restore. */
 export const createBackup = (data: FamilyTreeData): string =>
-  JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), data }, null, 2);
+  JSON.stringify({ format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), data }, null, 2);
 
 const isOptionalString = (value: unknown) => value === undefined || value === null || typeof value === 'string';
 
@@ -62,7 +57,10 @@ export const validatePlaces = (places: unknown): string[] => {
   return problems;
 };
 
-/** Parses a backup file (or a raw `{ people, rootId }` object from localStorage). Throws with a readable message. */
+/**
+ * Parses a backup file, or the raw object kept in localStorage (`{ schemaVersion?, people, rootId }`),
+ * migrating older versions. Throws with a readable message.
+ */
 export const parseBackup = (content: string): FamilyTreeData => {
   let parsed: unknown;
   try {
@@ -70,19 +68,25 @@ export const parseBackup = (content: string): FamilyTreeData => {
   } catch {
     throw new Error('Tệp không phải JSON hợp lệ.');
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Tệp không phải bản sao lưu gia phả.');
   const wrapper = parsed as { format?: string; version?: number; data?: unknown };
   if (wrapper.format && wrapper.format !== BACKUP_FORMAT) throw new Error('Tệp không phải bản sao lưu gia phả.');
-  if (wrapper.version && wrapper.version > BACKUP_VERSION) throw new Error('Bản sao lưu được tạo bởi phiên bản mới hơn của ứng dụng.');
-  const data = (wrapper.format ? wrapper.data : parsed) as Partial<FamilyTreeData> | undefined;
+  const raw = wrapper.format ? wrapper.data : parsed;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Bản sao lưu không có dữ liệu gia phả.');
+  // Wrapped files carry their version (1 when missing: files from before versioning); raw objects are detected.
+  const version = wrapper.format ? (typeof wrapper.version === 'number' ? wrapper.version : 1) : detectSchemaVersion(raw as Record<string, unknown>);
 
-  const problems = [...validatePeople(data?.people), ...validatePlaces(data?.places)];
+  const record = raw as Record<string, unknown>;
+  const problems = [...validatePeople(record.people), ...validatePlaces(record.places)];
   if (problems.length > 0) {
     const shown = problems.slice(0, 5).join('\n');
     throw new Error(`Bản sao lưu không hợp lệ:\n${shown}${problems.length > 5 ? `\n… và ${problems.length - 5} lỗi khác` : ''}`);
   }
-  const people = data!.people as People;
-  const rootId = typeof data!.rootId === 'string' && people[data!.rootId] ? data!.rootId : Object.keys(people)[0] ?? null;
-  return { people, places: (data!.places as Places | undefined) ?? {}, rootId };
+  try {
+    return migrateData(raw, version);
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : String(error));
+  }
 };
 
 /** Triggers a browser download of `content`. */

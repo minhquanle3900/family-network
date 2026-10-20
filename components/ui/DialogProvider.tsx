@@ -13,6 +13,8 @@ export interface NotifyOptions {
   message: string;
   detail?: string;
   tone?: 'success' | 'error' | 'info';
+  /** A button in the toast, e.g. "Hoàn tác"; the toast closes when it is pressed. */
+  action?: { label: string; onClick: () => void };
 }
 
 interface Dialogs {
@@ -59,8 +61,9 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const notify = useCallback((options: NotifyOptions | string) => {
     const toast: Toast = { tone: 'info', ...(typeof options === 'string' ? { message: options } : options), id: nextId.current++ };
     setToasts((list) => [...list.slice(-2), toast]);
-    // Errors and long details stay longer.
-    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== toast.id)), toast.tone === 'error' || toast.detail ? 8000 : 3500);
+    // Errors, long details and toasts with an action stay longer.
+    const duration = toast.action ? 10000 : toast.tone === 'error' || toast.detail ? 8000 : 3500;
+    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== toast.id)), duration);
   }, []);
 
   return (
@@ -89,6 +92,14 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           <div key={t.id} className={`pointer-events-auto w-full rounded-xl text-white shadow-lg px-4 py-3 text-sm modal-panel-in ${TOAST_STYLES[t.tone ?? 'info']}`}>
             <div className="flex items-start gap-3">
               <p className="flex-1 font-semibold">{t.message}</p>
+              {t.action && (
+                <button
+                  onClick={() => { setToasts((list) => list.filter((x) => x.id !== t.id)); t.action!.onClick(); }}
+                  className="-my-1 px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold whitespace-nowrap"
+                >
+                  {t.action.label}
+                </button>
+              )}
               <button onClick={() => setToasts((list) => list.filter((x) => x.id !== t.id))} className="opacity-70 hover:opacity-100" aria-label="Đóng thông báo">✕</button>
             </div>
             {t.detail && <p className="mt-1 text-white/85 whitespace-pre-line text-xs">{t.detail}</p>}

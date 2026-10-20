@@ -66,6 +66,18 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
 - **Dữ liệu**: sao lưu/khôi phục JSON; xuất và nhập GEDCOM 5.5.1 (giữ con nuôi, ngày cưới, chi/phái,
   ảnh) để trao đổi với các phần mềm gia phả khác.
 
+### An toàn dữ liệu
+
+- Lần đầu mở (hoặc khi gia phả trống) app hỏi cách bắt đầu: tạo mới, khôi phục bản sao lưu, nhập
+  GEDCOM hay xem **gia phả mẫu**. Gia phả mẫu được đánh dấu riêng và có nút *Bắt đầu gia phả của tôi*.
+- Dữ liệu lưu kèm số phiên bản định dạng (`schemaVersion`); dữ liệu và bản sao lưu cũ được tự nâng
+  cấp khi mở (`utils/schema.ts`). Dữ liệu do bản app mới hơn ghi thì để nguyên, không ghi đè.
+- Nếu dữ liệu trong trình duyệt bị hỏng, bản gốc được cất sang khóa `familyTreeData.unreadable-…` và
+  có nút *Tải bản gốc*; không còn chỗ để cất thì app ngừng lưu thay vì ghi đè.
+- Xoá thành viên có nút *Hoàn tác* trong vài giây sau khi xoá.
+- Nhắc tải bản sao lưu khi gia phả có từ 5 người mà chưa sao lưu hoặc đã hơn 30 ngày; app xin trình
+  duyệt giữ bộ nhớ lâu dài (`navigator.storage.persist`).
+
 ### Lịch âm
 
 Chuyển đổi theo thuật toán của Hồ Ngọc Đức, múi giờ UTC+7 từ năm 1968 và UTC+8 cho các năm trước
@@ -98,7 +110,10 @@ Thư mục `dist/` sau khi build là trang tĩnh, triển khai được lên b�
 
 | Đường dẫn | Nội dung |
 | --- | --- |
-| `hooks/useFamilyTree.ts` | Trạng thái gia phả, thêm/sửa/xoá, lưu `localStorage` |
+| `hooks/useFamilyTree.ts` | Trạng thái gia phả, hoàn tác xoá, nhắc sao lưu |
+| `utils/treeOps.ts` | Thêm/sửa/xoá người và địa điểm (hàm thuần) |
+| `utils/storage.ts`, `utils/schema.ts` | Đọc/ghi `localStorage`, cất bản hỏng, phiên bản và nâng cấp dữ liệu |
+| `utils/sampleData.ts` | Gia phả mẫu |
 | `components/` | Giao diện: cây, danh sách, sự kiện, dòng thời gian, bảng tin, các hộp thoại |
 | `utils/layout.ts` | Dựng đồ thị cây (đơn vị vợ chồng) và xếp vị trí bằng dagre |
 | `utils/relationship.ts` | Tính quan hệ và cách xưng hô |

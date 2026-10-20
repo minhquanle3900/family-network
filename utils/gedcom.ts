@@ -1,6 +1,7 @@
 import { People, Person, Gender, GraveType, Places, PlaceKind, LatLng } from '../types';
 import { getWeddingDate } from './marriage';
 import { isValidLatLng, resolveGraveLocation } from './geo';
+import { pickRootId } from './relationshipPath';
 
 /**
  * GEDCOM 5.5.1 export and import. Exported files round-trip: person ids, adoption (PEDI),
@@ -309,30 +310,4 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
   });
 
   return { people, places, rootId: pickRootId(people), warnings };
-};
-
-/** The parentless person with the most descendants: the most likely clan founder. */
-export const pickRootId = (people: People): string | null => {
-  const list = Object.values(people) as Person[];
-  const kids = new Map<string, string[]>();
-  list.forEach((p) => {
-    [p.fatherId, p.motherId, p.adoptiveFatherId, p.adoptiveMotherId].forEach((parentId) => {
-      if (parentId) kids.set(parentId, [...(kids.get(parentId) ?? []), p.id]);
-    });
-  });
-  const countDescendants = (id: string): number => {
-    const seen = new Set<string>();
-    const queue = [id];
-    while (queue.length > 0) (kids.get(queue.shift()!) ?? []).forEach((k) => { if (!seen.has(k)) { seen.add(k); queue.push(k); } });
-    return seen.size;
-  };
-  let best: string | null = null;
-  let bestCount = -1;
-  list
-    .filter((p) => !p.fatherId && !p.motherId && !p.adoptiveFatherId && !p.adoptiveMotherId)
-    .forEach((p) => {
-      const count = countDescendants(p.id);
-      if (count > bestCount) { best = p.id; bestCount = count; }
-    });
-  return best ?? list[0]?.id ?? null;
 };

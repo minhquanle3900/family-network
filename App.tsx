@@ -25,6 +25,7 @@ import PersonAvatar from './components/PersonAvatar';
 import { getGenerations } from './utils/relationshipPath';
 import { computeFamilyRoles } from './utils/familyRoles';
 import MapIcon from './components/icons/MapIcon';
+import WelcomeScreen from './components/WelcomeScreen';
 
 // Leaflet is loaded only when the map view is opened.
 const MapView = lazy(() => import('./components/map/MapView'));
@@ -41,7 +42,14 @@ const NAV_ITEMS: { mode: ViewMode; label: string; shortLabel: string; Icon: Reac
 ];
 
 const App: React.FC = () => {
-  const { people, places, placeList, addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList, replaceData, storageError } = useFamilyTree();
+  const {
+    people, places, placeList, rootId, peopleList, isSample,
+    addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship,
+    addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials,
+    replaceData, loadSampleData, startEmpty,
+    storageError, storageNotice, dismissStorageNotice, readStoredCopy,
+    lastBackupAt, markBackedUp, backupReminder, snoozeBackup,
+  } = useFamilyTree();
 
   const { confirm, notify } = useDialogs();
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -238,16 +246,26 @@ const App: React.FC = () => {
   
   const handleDelete = useCallback(async (id: string) => {
     const person = people[id];
+    const name = person?.name ?? 'thành viên';
     const ok = await confirm({
-      title: `Xoá ${person?.name ?? 'thành viên'}?`,
-      message: 'Mọi liên kết cha mẹ, vợ chồng, con cái tới người này cũng bị gỡ. Không thể hoàn tác — nên tải bản sao lưu trước nếu chưa chắc.',
+      title: `Xoá ${name}?`,
+      message: 'Mọi liên kết cha mẹ, vợ chồng, con cái tới người này cũng bị gỡ. Có thể bấm "Hoàn tác" ngay sau khi xoá.',
       confirmText: 'Xoá',
       tone: 'danger',
     });
     if (!ok) return;
-    deletePerson(id);
+    const undo = deletePerson(id);
     handleCloseModals();
-    notify({ message: `Đã xoá ${person?.name ?? 'thành viên'}.`, tone: 'success' });
+    notify({
+      message: `Đã xoá ${name}.`,
+      tone: 'success',
+      action: undo ? {
+        label: 'Hoàn tác',
+        onClick: () => notify(undo()
+          ? { message: `Đã khôi phục ${name}.`, tone: 'success' }
+          : { message: 'Không hoàn tác được', detail: 'Gia phả đã thay đổi sau khi xoá.', tone: 'error' }),
+      } : undefined,
+    });
   }, [people, confirm, notify, deletePerson, handleCloseModals]);
 
   const handleDisplayOptionChange = useCallback((option: keyof typeof displayOptions) => {
@@ -281,8 +299,31 @@ const App: React.FC = () => {
 
   const handleBackup = useCallback(() => {
     setIsDataMenuOpen(false);
-    downloadFile(createBackup({ people, places, rootId }), `gia_pha_sao_luu_${today()}.json`, 'application/json;charset=utf-8');
-  }, [people, places, rootId]);
+    downloadFile(createBackup({ people, places, rootId, ...(isSample ? { isSample } : {}) }), `gia_pha_sao_luu_${today()}.json`, 'application/json;charset=utf-8');
+    markBackedUp();
+  }, [people, places, rootId, isSample, markBackedUp]);
+
+  const handleDownloadStoredCopy = useCallback((key: string) => {
+    const raw = readStoredCopy(key);
+    if (raw === null) {
+      notify({ message: 'Không còn bản gốc trong trình duyệt.', tone: 'error' });
+      return;
+    }
+    downloadFile(raw, `gia_pha_ban_goc_${today()}.json`, 'application/json;charset=utf-8');
+  }, [readStoredCopy, notify]);
+
+  const handleLeaveSample = useCallback(async () => {
+    const ok = await confirm({
+      title: 'Bắt đầu gia phả của bạn?',
+      message: `Gia phả mẫu (${peopleList.length} thành viên) sẽ bị xoá, kể cả những gì bạn đã sửa trên đó.`,
+      confirmText: 'Xoá mẫu, bắt đầu',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    startEmpty();
+    handleCloseModals();
+    setViewMode('tree');
+  }, [confirm, peopleList.length, startEmpty, handleCloseModals]);
 
   const handleMarkGrave = useCallback((person: Person) => {
     handleCloseModals();
@@ -317,14 +358,17 @@ const App: React.FC = () => {
       const result = kind === 'json' ? { ...parseBackup(content), warnings: [] as string[] } : importFromGedcom(content);
       const count = Object.keys(result.people).length;
       if (count === 0) throw new Error('Tệp không có thành viên nào.');
-      const ok = await confirm({
+      // Nothing to lose while the tree is empty.
+      const ok = peopleList.length === 0 || await confirm({
         title: `Nhập ${count} thành viên từ "${file.name}"?`,
-        message: `Toàn bộ dữ liệu hiện tại (${peopleList.length} thành viên) sẽ bị thay thế. Nên tải bản sao lưu trước khi tiếp tục.`,
+        message: isSample
+          ? `Gia phả mẫu (${peopleList.length} thành viên) sẽ được thay bằng dữ liệu trong tệp.`
+          : `Toàn bộ dữ liệu hiện tại (${peopleList.length} thành viên) sẽ bị thay thế. Nên tải bản sao lưu trước khi tiếp tục.`,
         confirmText: 'Thay thế dữ liệu',
         tone: 'danger',
       });
       if (!ok) return;
-      replaceData({ people: result.people, places: result.places, rootId: result.rootId });
+      replaceData({ people: result.people, places: result.places, rootId: result.rootId, ...('isSample' in result && result.isSample ? { isSample: true } : {}) });
       handleCloseModals();
       setViewMode('tree');
       notify(result.warnings.length > 0
@@ -334,7 +378,7 @@ const App: React.FC = () => {
       console.error('Import failed:', error);
       notify({ message: 'Không thể nhập tệp', detail: error instanceof Error ? error.message : String(error), tone: 'error' });
     }
-  }, [peopleList.length, replaceData, handleCloseModals, confirm, notify]);
+  }, [peopleList.length, isSample, replaceData, handleCloseModals, confirm, notify]);
 
   /** Switches page; leaving the tree also ends the "pick two people" relationship mode. */
   const goToView = (mode: ViewMode) => {
@@ -435,7 +479,9 @@ const App: React.FC = () => {
                 <p className="px-3 pt-2 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Sao lưu</p>
                 <button role="menuitem" onClick={handleBackup} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
                   <span className="block font-semibold text-gray-800">Tải bản sao lưu</span>
-                  <span className="block text-xs text-gray-500">Tệp .json chứa toàn bộ gia phả</span>
+                  <span className="block text-xs text-gray-500">
+                    Tệp .json chứa toàn bộ gia phả · {lastBackupAt ? `lần gần nhất ${lastBackupAt.toLocaleDateString('vi-VN')}` : 'chưa sao lưu lần nào'}
+                  </span>
                 </button>
                 <button role="menuitem" onClick={() => handleChooseImport('json')} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
                   <span className="block font-semibold text-gray-800">Khôi phục từ bản sao lưu…</span>
@@ -477,14 +523,49 @@ const App: React.FC = () => {
 
       <div className="px-3 pt-4 pb-24 md:px-8 md:py-5">
         <div className="max-w-full mx-auto">
-          <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-xl md:text-3xl font-bold text-gray-800">
-              {rootPerson ? `Gia phả dòng họ ${rootPerson.name}` : 'Gia phả dòng họ'}
-            </h1>
-            <p className="text-sm text-gray-500">
-              {peopleList.length} thành viên · {generationCount} đời{branchFounders.length > 0 && ` · ${branchFounders.length} chi`}
-            </p>
-          </header>
+          {/* The welcome screen has its own heading while the tree is empty. */}
+          {peopleList.length > 0 && (
+            <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h1 className="text-xl md:text-3xl font-bold text-gray-800">
+                {rootPerson ? `Gia phả dòng họ ${rootPerson.name}` : 'Gia phả dòng họ'}
+              </h1>
+              <p className="text-sm text-gray-500">
+                {peopleList.length} thành viên · {generationCount} đời{branchFounders.length > 0 && ` · ${branchFounders.length} chi`}
+              </p>
+            </header>
+          )}
+
+          {storageNotice && (
+              <div className={`mb-4 border p-3 rounded-lg shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${storageNotice.tone === 'error' ? 'bg-red-50 border-red-300 text-red-800' : 'bg-amber-50 border-amber-300 text-amber-900'}`} role="alert">
+                  <p className="font-semibold">{storageNotice.message}</p>
+                  <div className="flex gap-2 shrink-0">
+                    {storageNotice.rawKey && (
+                      <button onClick={() => handleDownloadStoredCopy(storageNotice.rawKey!)} className="bg-white border border-current font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Tải bản gốc</button>
+                    )}
+                    {storageNotice.tone === 'warning' && <button onClick={dismissStorageNotice} className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5">Ẩn</button>}
+                  </div>
+              </div>
+          )}
+
+          {isSample && (
+              <div className="mb-4 bg-indigo-50 border border-indigo-200 text-indigo-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p><b>Đang xem gia phả mẫu.</b> Dữ liệu dựng sẵn để thử tính năng — cứ sửa, xoá thoải mái.</p>
+                  <button onClick={handleLeaveSample} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Bắt đầu gia phả của tôi</button>
+              </div>
+          )}
+
+          {backupReminder && !storageError && (
+              <div className="mb-4 bg-amber-50 border border-amber-200 text-amber-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p>
+                    <b>{lastBackupAt ? 'Đã hơn 30 ngày chưa sao lưu.' : 'Chưa có bản sao lưu nào.'}</b>{' '}
+                    Gia phả chỉ nằm trong trình duyệt này — xoá dữ liệu duyệt web hay hỏng máy là mất hết.
+                  </p>
+                  <div className="flex gap-2 shrink-0">
+                    <button onClick={handleBackup} className="bg-amber-600 hover:bg-amber-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Tải bản sao lưu</button>
+                    <button onClick={snoozeBackup} className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5 whitespace-nowrap">Để sau</button>
+                  </div>
+              </div>
+          )}
 
           {storageError && (
               <div className="mb-4 bg-red-50 border border-red-300 text-red-800 p-3 rounded-lg shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
@@ -494,7 +575,7 @@ const App: React.FC = () => {
           )}
 
 
-          {viewMode === 'tree' && (
+          {viewMode === 'tree' && peopleList.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 bg-white rounded-xl shadow-xs border p-1 max-w-full overflow-x-auto no-scrollbar md:flex-wrap" role="tablist" aria-label="Nhánh đang xem">
                 <button
@@ -546,6 +627,14 @@ const App: React.FC = () => {
           )}
 
           <main className="w-full">
+              {peopleList.length === 0 ? (
+                  <WelcomeScreen
+                      onCreate={handleOpenAddForm}
+                      onRestore={() => handleChooseImport('json')}
+                      onImportGedcom={() => handleChooseImport('gedcom')}
+                      onLoadSample={loadSampleData}
+                  />
+              ) : <>
               {viewMode === 'tree' && (
                 displayRootId ? (
                    // Fills the rest of the screen under the toolbar; banners float over the canvas.
@@ -583,12 +672,7 @@ const App: React.FC = () => {
                             roles={familyRoles}
                         />
                    </div>
-                ) : (
-                  <div className="text-center bg-white p-12 rounded-lg shadow-md">
-                    <h2 className="text-2xl font-semibold mb-4">Chưa có thành viên nào</h2>
-                    <p className="text-gray-600 mb-6">Hãy bắt đầu bằng cách thêm thành viên đầu tiên vào cây gia phả của bạn.</p>
-                  </div>
-                )
+                ) : null
               )}
               {viewMode === 'list' && (
                   <ListView
@@ -647,6 +731,7 @@ const App: React.FC = () => {
                       />
                   </Suspense>
               )}
+              </>}
           </main>
         </div>
       </div>

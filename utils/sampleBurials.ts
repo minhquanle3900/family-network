@@ -1,5 +1,4 @@
-import { BurialInfo, GraveType, HomeAddress, HomeKind, LatLng, People, Person, PlaceKind, Places, WorshipInfo } from '../types';
-import { FamilyTreeData } from './backup';
+import { BurialInfo, FamilyTreeData, GraveType, HomeAddress, HomeKind, LatLng, People, Person, PlaceKind, Places, WorshipInfo } from '../types';
 import { isValidLatLng } from './geo';
 import { getGenerations } from './relationshipPath';
 

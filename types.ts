@@ -129,3 +129,13 @@ export interface Person {
 }
 
 export type People = Record<string, Person>;
+
+/** Everything the app keeps: the people, shared places and the founder shown at the top. */
+export interface FamilyTreeData {
+  people: People;
+  /** Cemeteries and places of worship. */
+  places: Places;
+  rootId: string | null;
+  /** The built-in demo family, so the app can offer to start a real one. */
+  isSample?: boolean;
+}
