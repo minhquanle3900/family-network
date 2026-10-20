@@ -1,16 +1,14 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
 import { useFamilyTree } from './hooks/useFamilyTree';
+import { useDialogs } from './components/ui/DialogProvider';
 import { Person } from './types';
 import MemberFormModal from './components/MemberFormModal';
 import MemberDetailsModal from './components/MemberDetailsModal';
-import RelationshipModal from './components/RelationshipModal';
 import PlusIcon from './components/icons/PlusIcon';
 import SearchIcon from './components/icons/SearchIcon';
-import UserIcon from './components/icons/UserIcon';
 import ListIcon from './components/icons/ListIcon';
 import UsersIcon from './components/icons/UsersIcon';
 import ListView from './components/ListView';
-import SettingsIcon from './components/icons/SettingsIcon';
 import LinkIcon from './components/icons/LinkIcon';
 import SubtreeIcon from './components/icons/SubtreeIcon';
 import UpcomingEventsView from './components/UpcomingEventsView';
@@ -23,13 +21,36 @@ import DownloadIcon from './components/icons/DownloadIcon';
 import { exportToGedcom, importFromGedcom } from './utils/gedcom';
 import { createBackup, downloadFile, parseBackup } from './utils/backup';
 import ReactFlowFamilyTree from './components/ReactFlowFamilyTree';
+import PersonAvatar from './components/PersonAvatar';
+import { getGenerations } from './utils/relationshipPath';
+import { computeFamilyRoles } from './utils/familyRoles';
+import MapIcon from './components/icons/MapIcon';
+
+// Leaflet is loaded only when the map view is opened.
+const MapView = lazy(() => import('./components/map/MapView'));
+
+type ViewMode = 'tree' | 'list' | 'events' | 'timeline' | 'dashboard' | 'map';
+
+const NAV_ITEMS: { mode: ViewMode; label: string; shortLabel: string; Icon: React.FC<{ className?: string }> }[] = [
+  { mode: 'tree', label: 'Cây gia phả', shortLabel: 'Cây', Icon: UsersIcon },
+  { mode: 'list', label: 'Danh sách', shortLabel: 'Danh sách', Icon: ListIcon },
+  { mode: 'events', label: 'Sự kiện', shortLabel: 'Sự kiện', Icon: GiftIcon },
+  { mode: 'timeline', label: 'Dòng thời gian', shortLabel: 'Thời gian', Icon: ClockIcon },
+  { mode: 'map', label: 'Bản đồ', shortLabel: 'Bản đồ', Icon: MapIcon },
+  { mode: 'dashboard', label: 'Thống kê', shortLabel: 'Thống kê', Icon: ChartBarIcon },
+];
 
 const App: React.FC = () => {
-  const { people, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList, replaceData, storageError } = useFamilyTree();
+  const { people, places, placeList, addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList, replaceData, storageError } = useFamilyTree();
 
+  const { confirm, notify } = useDialogs();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
-  const [isRelationshipModalOpen, setIsRelationshipModalOpen] = useState(false);
+  /** Tab and second person for the profile modal when it opens from the relationship finder. */
+  const [detailsTab, setDetailsTab] = useState<'overview' | 'relation'>('overview');
+  const [relationTargetId, setRelationTargetId] = useState<string | undefined>(undefined);
+  /** Chain of people highlighted on the tree by the relationship finder. */
+  const [highlightPath, setHighlightPath] = useState<string[] | null>(null);
   
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [viewingPerson, setViewingPerson] = useState<Person | null>(null);
@@ -38,15 +59,17 @@ const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
-  const [viewMode, setViewMode] = useState<'tree' | 'list' | 'events' | 'timeline' | 'dashboard'>('tree');
+  const [viewMode, setViewMode] = useState<ViewMode>('tree');
+  const [mapFocusPersonId, setMapFocusPersonId] = useState<string | null>(null);
+  /** Person whose grave the map should start marking ("Đánh dấu mộ trên bản đồ"). */
+  const [mapMarkPersonId, setMapMarkPersonId] = useState<string | null>(null);
   const [displayRootId, setDisplayRootId] = useState(rootId);
 
   const [displayOptions, setDisplayOptions] = useState({
+    showGenerations: true,
     showSpouses: true,
     showAvatars: true,
   });
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const settingsRef = useRef<HTMLDivElement>(null);
   const [isDataMenuOpen, setIsDataMenuOpen] = useState(false);
   const dataMenuRef = useRef<HTMLDivElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -55,7 +78,6 @@ const App: React.FC = () => {
   // State for "Find Relationship" feature
   const [isLinkingMode, setIsLinkingMode] = useState(false);
   const [linkingState, setLinkingState] = useState<{ person1: Person | null; person2: Person | null }>({ person1: null, person2: null });
-  const [relationshipResult, setRelationshipResult] = useState('');
   
   const rootPerson = getPerson(rootId);
 
@@ -122,9 +144,6 @@ const App: React.FC = () => {
         if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
             setSearchQuery('');
         }
-        if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
-            setIsSettingsOpen(false);
-        }
         if (dataMenuRef.current && !dataMenuRef.current.contains(event.target as Node)) {
             setIsDataMenuOpen(false);
         }
@@ -138,7 +157,8 @@ const App: React.FC = () => {
   const handleCloseModals = useCallback(() => {
     setIsFormOpen(false);
     setIsDetailsOpen(false);
-    setIsRelationshipModalOpen(false);
+    setDetailsTab('overview');
+    setRelationTargetId(undefined);
     setEditingPerson(null);
     setViewingPerson(null);
     setDefaultParentIds(undefined);
@@ -166,20 +186,37 @@ const App: React.FC = () => {
   }, []);
 
   const handleNodeSelectionForRelationship = useCallback((person: Person) => {
-    setLinkingState(prev => {
-        if (!prev.person1) {
-            return { person1: person, person2: null };
-        }
-        if (prev.person1.id === person.id) {
-            return prev;
-        }
+    const first = linkingState.person1;
+    if (!first) {
+        setLinkingState({ person1: person, person2: null });
+        return;
+    }
+    if (first.id === person.id) return;
+    // Second pick: show both people in the profile's relationship tab.
+    setLinkingState({ person1: null, person2: null });
+    setIsLinkingMode(false);
+    setViewingPerson(first);
+    setRelationTargetId(person.id);
+    setDetailsTab('relation');
+    setIsDetailsOpen(true);
+  }, [linkingState.person1]);
 
-        const resultText = findRelationship(person.id, prev.person1.id);
-        setRelationshipResult(resultText);
-        setIsRelationshipModalOpen(true);
-        return { ...prev, person2: person };
-    });
-  }, [findRelationship]);
+  const handleHighlightPath = useCallback((ids: string[]) => {
+    setHighlightPath(ids);
+    setDisplayRootId(rootId);
+    setViewMode('tree');
+  }, [rootId]);
+
+  // The profile modal is rendered above the form, so it closes before the form opens.
+  const handleEditFromDetails = useCallback((person: Person) => {
+    setIsDetailsOpen(false);
+    handleOpenEditForm(person);
+  }, [handleOpenEditForm]);
+
+  const handleAddChildFromDetails = useCallback((fatherId?: string, motherId?: string) => {
+    setIsDetailsOpen(false);
+    handleAddChild(fatherId, motherId);
+  }, [handleAddChild]);
 
   const handleNodeClick = useCallback((person: Person) => {
      if (isLinkingMode) {
@@ -199,10 +236,19 @@ const App: React.FC = () => {
     handleCloseModals();
   }, [addPerson, updatePerson, handleCloseModals]);
   
-  const handleDelete = useCallback((id: string) => {
+  const handleDelete = useCallback(async (id: string) => {
+    const person = people[id];
+    const ok = await confirm({
+      title: `Xoá ${person?.name ?? 'thành viên'}?`,
+      message: 'Mọi liên kết cha mẹ, vợ chồng, con cái tới người này cũng bị gỡ. Không thể hoàn tác — nên tải bản sao lưu trước nếu chưa chắc.',
+      confirmText: 'Xoá',
+      tone: 'danger',
+    });
+    if (!ok) return;
     deletePerson(id);
     handleCloseModals();
-  }, [deletePerson, handleCloseModals]);
+    notify({ message: `Đã xoá ${person?.name ?? 'thành viên'}.`, tone: 'success' });
+  }, [people, confirm, notify, deletePerson, handleCloseModals]);
 
   const handleDisplayOptionChange = useCallback((option: keyof typeof displayOptions) => {
     setDisplayOptions(prev => ({
@@ -230,13 +276,27 @@ const App: React.FC = () => {
 
   const handleExportGedcom = useCallback(() => {
     setIsDataMenuOpen(false);
-    downloadFile(exportToGedcom(people), `gia_pha_${today()}.ged`, 'text/plain;charset=utf-8');
-  }, [people]);
+    downloadFile(exportToGedcom(people, places), `gia_pha_${today()}.ged`, 'text/plain;charset=utf-8');
+  }, [people, places]);
 
   const handleBackup = useCallback(() => {
     setIsDataMenuOpen(false);
-    downloadFile(createBackup({ people, rootId }), `gia_pha_sao_luu_${today()}.json`, 'application/json;charset=utf-8');
-  }, [people, rootId]);
+    downloadFile(createBackup({ people, places, rootId }), `gia_pha_sao_luu_${today()}.json`, 'application/json;charset=utf-8');
+  }, [people, places, rootId]);
+
+  const handleMarkGrave = useCallback((person: Person) => {
+    handleCloseModals();
+    setMapFocusPersonId(null);
+    setMapMarkPersonId(person.id);
+    setViewMode('map');
+  }, [handleCloseModals]);
+
+  const handleShowOnMap = useCallback((person: Person) => {
+    handleCloseModals();
+    setMapMarkPersonId(null);
+    setMapFocusPersonId(person.id);
+    setViewMode('map');
+  }, [handleCloseModals]);
 
   const handleChooseImport = useCallback((kind: 'json' | 'gedcom') => {
     setIsDataMenuOpen(false);
@@ -257,190 +317,173 @@ const App: React.FC = () => {
       const result = kind === 'json' ? { ...parseBackup(content), warnings: [] as string[] } : importFromGedcom(content);
       const count = Object.keys(result.people).length;
       if (count === 0) throw new Error('Tệp không có thành viên nào.');
-      const message = `Nhập ${count} thành viên từ "${file.name}".\n\n`
-        + `Toàn bộ dữ liệu hiện tại (${peopleList.length} thành viên) sẽ bị thay thế. Nên sao lưu trước khi tiếp tục.\n\nTiếp tục?`;
-      if (!window.confirm(message)) return;
-      replaceData({ people: result.people, rootId: result.rootId });
+      const ok = await confirm({
+        title: `Nhập ${count} thành viên từ "${file.name}"?`,
+        message: `Toàn bộ dữ liệu hiện tại (${peopleList.length} thành viên) sẽ bị thay thế. Nên tải bản sao lưu trước khi tiếp tục.`,
+        confirmText: 'Thay thế dữ liệu',
+        tone: 'danger',
+      });
+      if (!ok) return;
+      replaceData({ people: result.people, places: result.places, rootId: result.rootId });
       handleCloseModals();
       setViewMode('tree');
-      if (result.warnings.length > 0) {
-        alert(`Đã nhập với ${result.warnings.length} cảnh báo:\n${result.warnings.slice(0, 10).join('\n')}`);
-      }
+      notify(result.warnings.length > 0
+        ? { message: `Đã nhập ${count} thành viên, có ${result.warnings.length} cảnh báo`, detail: result.warnings.slice(0, 6).join('\n'), tone: 'info' }
+        : { message: `Đã nhập ${count} thành viên.`, tone: 'success' });
     } catch (error) {
       console.error('Import failed:', error);
-      alert(`Không thể nhập tệp: ${error instanceof Error ? error.message : String(error)}`);
+      notify({ message: 'Không thể nhập tệp', detail: error instanceof Error ? error.message : String(error), tone: 'error' });
     }
-  }, [peopleList.length, replaceData, handleCloseModals]);
+  }, [peopleList.length, replaceData, handleCloseModals, confirm, notify]);
+
+  /** Switches page; leaving the tree also ends the "pick two people" relationship mode. */
+  const goToView = (mode: ViewMode) => {
+    if (mode === 'map') { setMapFocusPersonId(null); setMapMarkPersonId(null); }
+    if (mode !== 'tree' && isLinkingMode) cancelLinking();
+    setViewMode(mode);
+  };
 
   const branchFounders = getBranchFounders();
+  const generations = useMemo(() => getGenerations(people, rootId), [people, rootId]);
+  const generationCount = generations.size > 0 ? Math.max(...generations.values()) : 0;
+  const familyRoles = useMemo(() => computeFamilyRoles(people, rootId), [people, rootId]);
   const isCustomRoot = displayRootId && displayRootId !== rootId && !branchFounders.some(f => f.id === displayRootId);
   const customRootPerson = isCustomRoot ? getPerson(displayRootId) : null;
 
 
   return (
     <div className="min-h-screen bg-gray-100 text-gray-800 font-sans">
-      <div className="bg-white shadow-xs sticky top-0 z-30">
-        <div className="max-w-full mx-auto p-4 flex flex-col md:flex-row justify-between items-center gap-4">
-          <div className="relative w-full md:max-w-md" ref={searchContainerRef}>
+      {/* Top bar: brand, sections, search, data menu, add. */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-gray-200">
+        <div className="h-14 md:h-16 px-3 md:px-6 flex items-center gap-2 md:gap-3">
+          <button onClick={() => setViewMode('tree')} className="flex items-center gap-2 shrink-0" title="Về cây gia phả">
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-red-600 text-white font-bold flex items-center justify-center shadow-sm font-serif">Gia</span>
+            <span className="hidden xl:block text-left leading-tight">
+              <span className="block font-bold text-gray-900">Gia phả</span>
+              <span className="block text-xs text-gray-500 max-w-[10rem] truncate">{rootPerson ? `Dòng họ ${rootPerson.name}` : 'Dòng họ'}</span>
+            </span>
+          </button>
+
+          <nav className="hidden md:flex items-center gap-0.5 bg-gray-100 rounded-xl p-1 ml-1" aria-label="Các trang">
+            {NAV_ITEMS.map(({ mode, label, Icon }) => (
+              <button
+                key={mode}
+                onClick={() => goToView(mode)}
+                aria-current={viewMode === mode ? 'page' : undefined}
+                className={`flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition ${viewMode === mode ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'}`}
+                title={label}
+              >
+                <Icon className="w-4.5 h-4.5" />
+                <span className="hidden lg:inline">{label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex-1" />
+
+          <div className="relative" ref={searchContainerRef}>
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <SearchIcon className="h-5 w-5 text-gray-400" />
+              <SearchIcon className="h-4 w-4 text-gray-400" />
             </div>
             <input
-              type="text"
-              placeholder="Tìm kiếm thành viên..."
+              type="search"
+              placeholder="Tìm người…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="block w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg bg-white focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50 transition duration-150 ease-in-out"
+              className="w-36 sm:w-48 focus:w-64 md:focus:w-72 pl-9 pr-3 py-2 text-sm rounded-xl bg-gray-100 border border-transparent focus:bg-white focus:border-blue-400 focus:outline-hidden focus:ring-3 focus:ring-blue-300/40 transition-all"
+              aria-label="Tìm thành viên"
             />
             {searchQuery && (
-              <div className="absolute mt-1 w-full rounded-md bg-white shadow-lg z-10 max-h-60 overflow-auto">
+              <div className="absolute right-0 mt-2 w-[min(90vw,22rem)] rounded-xl bg-white shadow-xl border z-40 max-h-80 overflow-auto modal-panel-in">
                 <ul className="py-1">
                   {searchResults.length > 0 ? (
-                    searchResults.map(person => (
-                      <li
-                        key={person.id}
-                        onClick={() => {
-                          handleNodeClick(person);
-                          setSearchQuery('');
-                        }}
-                        className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 cursor-pointer flex items-center"
-                      >
-                        {person.photoUrl ? (
-                          <img src={person.photoUrl} alt={person.name} className="w-8 h-8 rounded-full object-cover mr-3 shrink-0" />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center mr-3 shrink-0">
-                              <UserIcon className="w-5 h-5 text-gray-500" />
-                          </div>
-                        )}
-                        <div>
-                          <p className="font-semibold">{person.name}</p>
-                          <p className="text-xs text-gray-500">{person.birthDate}</p>
-                        </div>
+                    searchResults.slice(0, 12).map(person => (
+                      <li key={person.id}>
+                        <button
+                          onClick={() => { handleNodeClick(person); setSearchQuery(''); }}
+                          className="w-full px-3 py-2 text-sm text-left hover:bg-blue-50 flex items-center gap-3"
+                        >
+                          <PersonAvatar person={person} size="sm" />
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-gray-900 truncate">{person.name}</span>
+                            <span className="block text-xs text-gray-500">{[person.birthDate?.slice(0, 4), person.deathDate?.slice(0, 4)].filter(Boolean).join(' – ')}{person.branch && ` · ${person.branch}`}</span>
+                          </span>
+                        </button>
                       </li>
                     ))
                   ) : (
-                    <li className="px-4 py-2 text-sm text-gray-500">Không tìm thấy kết quả nào.</li>
+                    <li className="px-4 py-3 text-sm text-gray-500">Không tìm thấy ai.</li>
                   )}
                 </ul>
               </div>
             )}
           </div>
-          
-          <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-              <button
-                  onClick={isLinkingMode ? cancelLinking : handleStartLinking}
-                  className={`font-semibold px-4 py-3 rounded-lg transition-colors flex items-center justify-center whitespace-nowrap ${isLinkingMode ? 'bg-purple-600 text-white hover:bg-purple-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
-                  title="Tìm mối quan hệ"
-              >
-                  <LinkIcon className="w-5 h-5" />
-              </button>
-              <div className="relative" ref={settingsRef}>
-                  <button
-                      onClick={() => setIsSettingsOpen(prev => !prev)}
-                      className="bg-gray-200 text-gray-600 font-semibold px-4 py-3 rounded-lg hover:bg-gray-300 transition-colors flex items-center justify-center whitespace-nowrap"
-                      title="Tùy chỉnh hiển thị"
-                  >
-                      <SettingsIcon className="w-5 h-5" />
-                  </button>
-                  {isSettingsOpen && (
-                      <div className="absolute right-0 mt-2 w-56 rounded-md shadow-lg bg-white ring-1 ring-black/5 z-30">
-                      <div className="py-2 px-2" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
-                          <label className="flex items-center px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-md cursor-pointer">
-                              <input type="checkbox" className="h-4 w-4 text-blue-600 border-gray-300 rounded-sm focus:ring-blue-500" checked={displayOptions.showSpouses} onChange={() => handleDisplayOptionChange('showSpouses')} />
-                              <span className="ml-3">Hiển thị Vợ/Chồng</span>
-                          </label>
-                           <label className="flex items-center px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-md cursor-pointer">
-                              <input type="checkbox" className="h-4 w-4 text-blue-600 border-gray-300 rounded-sm focus:ring-blue-500" checked={displayOptions.showAvatars} onChange={() => handleDisplayOptionChange('showAvatars')} />
-                              <span className="ml-3">Hiển thị Ảnh</span>
-                          </label>
-                      </div>
-                      </div>
-                  )}
-              </div>
-              <div className="bg-gray-200 p-1 rounded-lg flex items-center">
-                  <button
-                      onClick={() => setViewMode('tree')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'tree' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
-                      title="Chế độ Cây"
-                  >
-                      <UsersIcon className="w-5 h-5 inline mr-1.5" />
-                      Cây
-                  </button>
-                  <button
-                      onClick={() => setViewMode('list')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'list' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
-                      title="Chế độ Danh sách"
-                  >
-                      <ListIcon className="w-5 h-5 inline mr-1.5" />
-                      Danh sách
-                  </button>
-                  <button
-                      onClick={() => setViewMode('events')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'events' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
-                      title="Sự kiện sắp tới"
-                  >
-                      <GiftIcon className="w-5 h-5 inline mr-1.5" />
-                      Sự kiện
-                  </button>
-                   <button
-                      onClick={() => setViewMode('timeline')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'timeline' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
-                      title="Dòng thời gian"
-                  >
-                      <ClockIcon className="w-5 h-5 inline mr-1.5" />
-                      Thời gian
-                  </button>
-                  <button
-                      onClick={() => setViewMode('dashboard')}
-                      className={`px-3 py-2 text-sm font-semibold rounded-md transition-colors ${viewMode === 'dashboard' ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
-                      title="Bảng tin"
-                  >
-                      <ChartBarIcon className="w-5 h-5 inline mr-1.5" />
-                      Bảng tin
-                  </button>
-              </div>
 
-              <div className="relative" ref={dataMenuRef}>
-                  <button
-                      onClick={() => setIsDataMenuOpen(prev => !prev)}
-                      className="bg-gray-200 text-gray-600 font-semibold px-4 py-3 rounded-lg hover:bg-gray-300 transition-colors flex items-center justify-center whitespace-nowrap"
-                      title="Sao lưu, khôi phục, nhập/xuất dữ liệu"
-                      aria-haspopup="menu"
-                      aria-expanded={isDataMenuOpen}
-                  >
-                      <DownloadIcon className="w-5 h-5" />
-                  </button>
-                  {isDataMenuOpen && (
-                      <div className="absolute right-0 mt-2 w-64 rounded-md shadow-lg bg-white ring-1 ring-black/5 z-30 py-2" role="menu">
-                          <p className="px-4 pt-1 pb-2 text-xs font-semibold text-gray-400 uppercase">Sao lưu</p>
-                          <button role="menuitem" onClick={handleBackup} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Tải bản sao lưu (.json)</button>
-                          <button role="menuitem" onClick={() => handleChooseImport('json')} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Khôi phục từ bản sao lưu…</button>
-                          <p className="px-4 pt-3 pb-2 text-xs font-semibold text-gray-400 uppercase border-t mt-1">GEDCOM</p>
-                          <button role="menuitem" onClick={handleExportGedcom} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Xuất tệp GEDCOM (.ged)</button>
-                          <button role="menuitem" onClick={() => handleChooseImport('gedcom')} className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Nhập từ tệp GEDCOM…</button>
-                      </div>
-                  )}
-                  <input ref={importInputRef} type="file" className="hidden" onChange={handleImportFile} aria-hidden="true" tabIndex={-1} />
+          <div className="relative" ref={dataMenuRef}>
+            <button
+              onClick={() => setIsDataMenuOpen(prev => !prev)}
+              className={`p-2.5 rounded-xl transition ${isDataMenuOpen ? 'bg-gray-200 text-gray-900' : 'text-gray-600 hover:bg-gray-100'}`}
+              title="Sao lưu, khôi phục, nhập/xuất dữ liệu"
+              aria-label="Dữ liệu"
+              aria-haspopup="menu"
+              aria-expanded={isDataMenuOpen}
+            >
+              <DownloadIcon className="w-5 h-5" />
+            </button>
+            {isDataMenuOpen && (
+              <div className="absolute right-0 mt-2 w-72 rounded-xl shadow-xl bg-white border z-40 p-1.5 modal-panel-in" role="menu">
+                <p className="px-3 pt-2 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Sao lưu</p>
+                <button role="menuitem" onClick={handleBackup} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
+                  <span className="block font-semibold text-gray-800">Tải bản sao lưu</span>
+                  <span className="block text-xs text-gray-500">Tệp .json chứa toàn bộ gia phả</span>
+                </button>
+                <button role="menuitem" onClick={() => handleChooseImport('json')} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
+                  <span className="block font-semibold text-gray-800">Khôi phục từ bản sao lưu…</span>
+                  <span className="block text-xs text-gray-500">Thay thế dữ liệu hiện tại</span>
+                </button>
+                <p className="px-3 pt-3 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide border-t mt-1">GEDCOM · phần mềm gia phả khác</p>
+                <button role="menuitem" onClick={handleExportGedcom} className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold text-gray-800 hover:bg-gray-100">Xuất tệp GEDCOM (.ged)</button>
+                <button role="menuitem" onClick={() => handleChooseImport('gedcom')} className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold text-gray-800 hover:bg-gray-100">Nhập từ tệp GEDCOM…</button>
               </div>
-
-              <button
-                  onClick={handleOpenAddForm}
-                  className="bg-blue-600 text-white font-semibold px-4 py-3 rounded-lg shadow-md hover:bg-blue-700 transition-colors flex items-center justify-center whitespace-nowrap"
-              >
-                  <PlusIcon className="w-5 h-5 mr-2" />
-                  Thêm
-              </button>
+            )}
+            <input ref={importInputRef} type="file" className="hidden" onChange={handleImportFile} aria-hidden="true" tabIndex={-1} />
           </div>
+
+          <button
+            onClick={handleOpenAddForm}
+            className="bg-blue-600 text-white font-semibold p-2.5 lg:px-4 lg:py-2 rounded-xl shadow-sm hover:bg-blue-700 transition flex items-center gap-1.5 whitespace-nowrap"
+            title="Thêm thành viên"
+          >
+            <PlusIcon className="w-5 h-5" />
+            <span className="hidden lg:inline text-sm">Thêm thành viên</span>
+          </button>
         </div>
-      </div>
-      
-      <div className="p-4 md:p-8">
+      </header>
+
+      {/* Bottom navigation on phones. */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 grid grid-cols-6 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
+        {NAV_ITEMS.map(({ mode, shortLabel, Icon }) => (
+          <button
+            key={mode}
+            onClick={() => goToView(mode)}
+            aria-current={viewMode === mode ? 'page' : undefined}
+            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${viewMode === mode ? 'text-blue-700' : 'text-gray-500'}`}
+          >
+            <span className={`px-3 py-1 rounded-full ${viewMode === mode ? 'bg-blue-100' : ''}`}><Icon className="w-5 h-5" /></span>
+            {shortLabel}
+          </button>
+        ))}
+      </nav>
+
+      <div className="px-3 pt-4 pb-24 md:px-8 md:py-5">
         <div className="max-w-full mx-auto">
-          <header className="text-center mb-8">
-            <h1 className="text-4xl md:text-5xl font-bold text-gray-700">
-              {rootPerson ? `Gia Phả Dòng Họ ${rootPerson.name}` : 'Gia Phả Dòng Họ'}
+          <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-xl md:text-3xl font-bold text-gray-800">
+              {rootPerson ? `Gia phả dòng họ ${rootPerson.name}` : 'Gia phả dòng họ'}
             </h1>
-            <p className="text-lg text-gray-500 mt-2">Cây gia phả của toàn bộ dòng họ</p>
+            <p className="text-sm text-gray-500">
+              {peopleList.length} thành viên · {generationCount} đời{branchFounders.length > 0 && ` · ${branchFounders.length} chi`}
+            </p>
           </header>
 
           {storageError && (
@@ -450,51 +493,78 @@ const App: React.FC = () => {
               </div>
           )}
 
-          {isLinkingMode && (
-              <div className="mb-4 bg-purple-100 border border-purple-300 text-purple-800 p-3 rounded-lg shadow-md flex justify-between items-center">
-                  <p className="font-semibold">
-                      {linkingState.person1
-                        ? <>Đã chọn <span className="font-bold">{linkingState.person1.name}</span>. Vui lòng chọn người thứ hai.</>
-                        : 'Chế độ Tìm Quan Hệ: Vui lòng chọn người đầu tiên trên cây.'}
-                  </p>
-                  <button onClick={cancelLinking} className="bg-purple-200 hover:bg-purple-300 text-purple-900 font-bold py-1 px-3 rounded-md">Hủy</button>
-              </div>
-          )}
 
           {viewMode === 'tree' && (
-            <nav className="mb-8 flex flex-wrap items-center justify-center gap-2 bg-white p-3 rounded-lg shadow-xs">
-              <span className="font-semibold text-gray-600 mr-2">Xem cây từ:</span>
-              <button
-                onClick={() => setDisplayRootId(rootId)}
-                className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${displayRootId === rootId ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}`}
-              >
-                Toàn bộ Gia phả
-              </button>
-              {branchFounders.map(founder => (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-white rounded-xl shadow-xs border p-1 max-w-full overflow-x-auto no-scrollbar md:flex-wrap" role="tablist" aria-label="Nhánh đang xem">
                 <button
-                  key={founder.id}
-                  onClick={() => setDisplayRootId(founder.id)}
-                  className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${displayRootId === founder.id ? 'bg-indigo-600 text-white shadow-sm' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}`}
+                  onClick={() => setDisplayRootId(rootId)}
+                  className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${displayRootId === rootId ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
                 >
-                  {founder.branch}: {founder.name}
+                  Toàn bộ
                 </button>
-              ))}
-              {customRootPerson && (
-                 <button
-                  onClick={() => setDisplayRootId(customRootPerson.id)}
-                  className="px-4 py-2 text-sm font-medium rounded-md transition-colors bg-cyan-600 text-white shadow-sm flex items-center"
-                >
-                  <SubtreeIcon className="w-4 h-4 mr-2" />
-                  Cây con: {customRootPerson.name}
-                </button>
-              )}
-            </nav>
+                {branchFounders.map(founder => (
+                  <button
+                    key={founder.id}
+                    onClick={() => setDisplayRootId(founder.id)}
+                    title={`${founder.branch}: nhánh của ${founder.name}`}
+                    className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${displayRootId === founder.id ? 'bg-indigo-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+                  >
+                    {founder.branch}
+                    <span className={`ml-1 font-normal ${displayRootId === founder.id ? 'text-indigo-100' : 'text-gray-400'}`}>· {founder.name}</span>
+                  </button>
+                ))}
+                {customRootPerson && (
+                  <span className="flex items-center gap-1 pl-3 pr-1 py-1 text-sm font-semibold rounded-lg bg-cyan-600 text-white">
+                    <SubtreeIcon className="w-4 h-4" />
+                    Nhánh: {customRootPerson.name}
+                    <button onClick={() => setDisplayRootId(rootId)} className="ml-1 px-1.5 rounded hover:bg-cyan-700" aria-label="Bỏ xem nhánh">✕</button>
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={isLinkingMode ? cancelLinking : handleStartLinking}
+                className={`ml-auto flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border shadow-xs transition ${isLinkingMode ? 'bg-purple-600 border-purple-600 text-white hover:bg-purple-700' : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'}`}
+                title="Bấm lần lượt 2 người trên cây để xem cách xưng hô và đường liên hệ"
+              >
+                <LinkIcon className="w-4 h-4" />
+                {isLinkingMode ? 'Hủy chọn' : 'Xác định quan hệ'}
+              </button>
+              <div className="flex flex-wrap items-center gap-1 bg-white rounded-xl shadow-xs border p-1" aria-label="Tuỳ chọn hiển thị">
+                {([['showSpouses', 'Vợ/chồng'], ['showAvatars', 'Ảnh'], ['showGenerations', 'Số đời']] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => handleDisplayOptionChange(key)}
+                    aria-pressed={displayOptions[key]}
+                    className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors ${displayOptions[key] ? 'bg-gray-800 text-white' : 'text-gray-500 hover:bg-gray-100'}`}
+                  >
+                    {displayOptions[key] ? '✓ ' : ''}{label}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           <main className="w-full">
               {viewMode === 'tree' && (
                 displayRootId ? (
-                   <div className="w-full h-[70vh] bg-dots-pattern rounded-lg border shadow-inner">
+                   // Fills the rest of the screen under the toolbar; banners float over the canvas.
+                   <div className="relative w-full h-[calc(100dvh-330px)] md:h-[calc(100vh-200px)] min-h-[420px] rounded-xl border shadow-sm overflow-hidden">
+                        {(isLinkingMode || (highlightPath && highlightPath.length > 1)) && (
+                          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-10 max-w-[90%] bg-purple-50/95 border border-purple-300 text-purple-900 px-4 py-2 rounded-full shadow-md flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
+                            {isLinkingMode ? (
+                              <>
+                                <span>{linkingState.person1 ? <>Đã chọn <b>{linkingState.person1.name}</b> — bấm người thứ hai</> : 'Xác định quan hệ: bấm vào người thứ nhất'}</span>
+                                <button onClick={cancelLinking} className="font-semibold underline">Hủy</button>
+                              </>
+                            ) : (
+                              <>
+                                <span>Đường liên hệ <b>{people[highlightPath![0]]?.name}</b> ↔ <b>{people[highlightPath![highlightPath!.length - 1]]?.name}</b> ({highlightPath!.length - 1} bước)</span>
+                                <button onClick={() => setHighlightPath(null)} className="font-semibold underline">Bỏ tô sáng</button>
+                              </>
+                            )}
+                          </div>
+                        )}
                         <ReactFlowFamilyTree
                             rootId={displayRootId}
                             people={people}
@@ -508,6 +578,9 @@ const App: React.FC = () => {
                             isLinkingActive={isLinkingMode}
                             selectedLinkingId={linkingState.person1?.id}
                             findRelationship={findRelationship}
+                            highlightPath={highlightPath ?? undefined}
+                            rootGeneration={generations.get(displayRootId) ?? 1}
+                            roles={familyRoles}
                         />
                    </div>
                 ) : (
@@ -524,21 +597,24 @@ const App: React.FC = () => {
                       onView={handleNodeClick}
                       onEdit={handleOpenEditForm}
                       onDelete={handleDelete}
+                      roles={familyRoles}
+                      generations={generations}
                   />
               )}
                {viewMode === 'events' && (
-                  <UpcomingEventsView 
-                      peopleList={peopleList} 
+                  <UpcomingEventsView
+                      peopleList={peopleList}
                       getPerson={getPerson}
                       onViewPerson={handleNodeClick}
+                      places={places}
                   />
               )}
               {viewMode === 'timeline' && (
                   <TimelineView
                       peopleList={peopleList}
-                      getPerson={getPerson}
+                      people={people}
                       onViewPerson={handleNodeClick}
-                      getChildren={getChildren}
+                      findRelationship={findRelationship}
                   />
               )}
               {viewMode === 'dashboard' && (
@@ -547,7 +623,29 @@ const App: React.FC = () => {
                       getPerson={getPerson}
                       onViewPerson={handleNodeClick}
                       rootId={rootId}
+                      generations={generations}
+                      places={places}
+                      roles={familyRoles}
                   />
+              )}
+              {viewMode === 'map' && (
+                  <Suspense fallback={<div className="h-[75vh] rounded-lg bg-white shadow-md flex items-center justify-center text-gray-500">Đang tải bản đồ…</div>}>
+                      <MapView
+                          peopleList={peopleList}
+                          places={places}
+                          placeList={placeList}
+                          getPerson={getPerson}
+                          onViewPerson={handleNodeClick}
+                          onEditPerson={handleOpenEditForm}
+                          onAddPlace={addPlace}
+                          onUpdatePlace={updatePlace}
+                          onDeletePlace={deletePlace}
+                          focusPersonId={mapFocusPersonId}
+                          markPersonId={mapMarkPersonId}
+                          onSetGraveLocation={setGraveLocation}
+                          onLoadSampleBurials={loadSampleBurials}
+                      />
+                  </Suspense>
               )}
           </main>
         </div>
@@ -561,24 +659,30 @@ const App: React.FC = () => {
         initialData={editingPerson}
         people={people}
         defaultParentIds={defaultParentIds}
+        places={places}
+        onAddPlace={addPlace}
       />
-      
+
       <MemberDetailsModal
         isOpen={isDetailsOpen}
         onClose={handleCloseModals}
-        person={viewingPerson}
+        // Look the person up again so the modal shows edits made while it was open.
+        person={viewingPerson ? people[viewingPerson.id] ?? null : null}
+        people={people}
+        places={places}
+        rootId={rootId}
         getPerson={getPerson}
+        findRelationship={findRelationship}
+        onEdit={handleEditFromDetails}
+        onAddChild={handleAddChildFromDetails}
+        onSetRoot={handleSetDisplayRoot}
+        onShowOnMap={handleShowOnMap}
+        onMarkGrave={handleMarkGrave}
+        roles={familyRoles}
+        onHighlightPath={handleHighlightPath}
+        initialTab={detailsTab}
+        initialRelationTargetId={relationTargetId}
       />
-
-      {linkingState.person1 && linkingState.person2 && (
-         <RelationshipModal
-            isOpen={isRelationshipModalOpen}
-            onClose={handleCloseModals}
-            person1={linkingState.person1}
-            person2={linkingState.person2}
-            relationshipText={relationshipResult}
-          />
-      )}
     </div>
   );
 };

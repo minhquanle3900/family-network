@@ -1,8 +1,9 @@
 import dagre from 'dagre';
 import { People, Person, Gender } from '../types';
 
-export const NODE_WIDTH = 160;
-export const NODE_HEIGHT = 170;
+export const NODE_WIDTH = 176;
+// Tallest node: avatar, two-line name, years, chips (branch, lifespan, giỗ) and collapse toggle.
+export const NODE_HEIGHT = 190;
 const SPOUSE_GAP = 40;
 
 export type FamilyEdgeKind = 'birth' | 'adopted' | 'spouse';
@@ -20,6 +21,10 @@ export interface FamilyGraph {
   /** Top-left position of every person shown. */
   positions: Record<string, { x: number; y: number }>;
   edges: FamilyGraphEdge[];
+  /** Number of children of each descendant (including hidden ones), for the collapse toggle. */
+  childCounts: Record<string, number>;
+  /** Generation row of each person shown, 0 for the root's row. */
+  depth: Record<string, number>;
 }
 
 const byBirth = (people: People) => (a: string, b: string) =>
@@ -31,8 +36,14 @@ const byBirth = (people: People) => (a: string, b: string) =>
  * married-in spouses form one "couple unit" laid out side by side, so spouses share a
  * generation row; dagre then arranges the units by generation.
  */
-export const buildFamilyGraph = (people: People, rootId: string, showSpouses: boolean): FamilyGraph => {
-  if (!people[rootId]) return { positions: {}, edges: [] };
+export const buildFamilyGraph = (
+  people: People,
+  rootId: string,
+  showSpouses: boolean,
+  /** Descendants whose own descendants are hidden (collapsed branches). */
+  collapsed: ReadonlySet<string> = new Set(),
+): FamilyGraph => {
+  if (!people[rootId]) return { positions: {}, edges: [], childCounts: {}, depth: {} };
 
   const childrenOf = new Map<string, string[]>();
   (Object.values(people) as Person[]).forEach((p) => {
@@ -44,10 +55,16 @@ export const buildFamilyGraph = (people: People, rootId: string, showSpouses: bo
   // 1. The blood line: root and all descendants, eldest first within each family.
   const lineage: string[] = [];
   const inLineage = new Set<string>([rootId]);
+  const childCounts: Record<string, number> = {};
+  const depth: Record<string, number> = { [rootId]: 0 };
   for (const queue = [rootId]; queue.length > 0;) {
     const id = queue.shift()!;
     lineage.push(id);
-    [...new Set(childrenOf.get(id) ?? [])].sort(byBirth(people)).forEach((childId) => {
+    const children = [...new Set(childrenOf.get(id) ?? [])];
+    childCounts[id] = children.length;
+    if (collapsed.has(id)) continue;
+    children.sort(byBirth(people)).forEach((childId) => {
+      if (depth[childId] === undefined) depth[childId] = depth[id] + 1;
       if (!inLineage.has(childId)) {
         inLineage.add(childId);
         queue.push(childId);
@@ -65,7 +82,7 @@ export const buildFamilyGraph = (people: People, rootId: string, showSpouses: bo
     const spouses = showSpouses
       ? (person.spouseIds ?? []).filter((sid) => people[sid] && !unitOf.has(sid))
       : [];
-    spouses.forEach((sid) => unitOf.set(sid, id));
+    spouses.forEach((sid) => { unitOf.set(sid, id); depth[sid] = depth[id]; });
     unitMembers.set(id, person.gender === Gender.Female ? [...spouses, id] : [id, ...spouses]);
   });
 
@@ -124,5 +141,5 @@ export const buildFamilyGraph = (people: People, rootId: string, showSpouses: bo
     });
   }
 
-  return { positions, edges };
+  return { positions, edges, childCounts, depth };
 };

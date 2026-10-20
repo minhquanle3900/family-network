@@ -1,362 +1,293 @@
-import React, { useMemo, useEffect, useRef, useState } from 'react';
-import { Person } from '../types';
-import TimelineEventIcon from './TimelineEventIcon';
-import UserIcon from './icons/UserIcon';
-import SearchIcon from './icons/SearchIcon';
-import XIcon from './icons/XIcon';
+import React, { useMemo, useRef, useState } from 'react';
+import { Gender, People, Person } from '../types';
 import { getWeddingDate } from '../utils/marriage';
+import { describeLifespan, calculateAge } from '../utils/calculateAge';
+import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { splitNameNote } from '../utils/familyRoles';
+import PersonAvatar from './PersonAvatar';
+import PersonPicker from './relationship/PersonPicker';
 
-type TimelineEventType = 'Sinh' | 'Mất' | 'Cưới';
+type EventKind = 'birth' | 'wedding' | 'death' | 'reburial' | 'history';
+type Scope = 'all' | 'branch' | 'individual';
 
 interface TimelineEvent {
-  date: Date;
-  type: TimelineEventType;
+  key: string;
+  /** 'YYYY-MM-DD' */
+  date: string;
+  kind: EventKind;
   people: Person[];
-  description: string;
-  contextText?: string;
+  /** Main sentence, e.g. "chào đời", "kết hôn với". */
+  verb: string;
+  detail?: string;
 }
 
 interface TimelineViewProps {
   peopleList: Person[];
-  getPerson: (id: string | undefined) => Person | undefined;
+  people: People;
   onViewPerson: (person: Person) => void;
-  getChildren: (personId: string) => Person[];
+  findRelationship: (id1: string, id2: string) => string;
 }
 
-const generateTimelineEvents = (peopleList: Person[], getPerson: (id: string | undefined) => Person | undefined): TimelineEvent[] => {
-  const allEvents: TimelineEvent[] = [];
-  const processedWeddings = new Set<string>();
-
-  peopleList.forEach(person => {
-    if (person.birthDate) {
-      allEvents.push({
-        date: new Date(person.birthDate),
-        type: 'Sinh',
-        people: [person],
-        description: `chào đời`,
-      });
-    }
-
-    if (person.deathDate) {
-      allEvents.push({
-        date: new Date(person.deathDate),
-        type: 'Mất',
-        people: [person],
-        description: `từ trần`,
-      });
-    }
-
-    // One wedding event per couple: only from the partner with the smaller id.
-    person.spouseIds?.forEach(spouseId => {
-          const spouse = getPerson(spouseId);
-          const weddingDate = spouse && getWeddingDate(person, spouse);
-          if (spouse && weddingDate && person.id < spouse.id) {
-               allEvents.push({
-                date: new Date(weddingDate),
-                type: 'Cưới',
-                people: [person, spouse],
-                description: `kết hôn với`,
-              });
-          }
-    });
-  });
-
-  return allEvents.sort((a, b) => a.date.getTime() - b.date.getTime());
+const KIND_STYLE: Record<EventKind, { label: string; dot: string; chip: string; icon: string }> = {
+  birth: { label: 'Sinh', dot: 'bg-cyan-500', chip: 'bg-cyan-50 text-cyan-800 border-cyan-200', icon: '✦' },
+  wedding: { label: 'Cưới', dot: 'bg-rose-500', chip: 'bg-rose-50 text-rose-800 border-rose-200', icon: '❤' },
+  death: { label: 'Mất', dot: 'bg-slate-600', chip: 'bg-slate-100 text-slate-700 border-slate-300', icon: '✝' },
+  reburial: { label: 'Cải táng', dot: 'bg-amber-500', chip: 'bg-amber-50 text-amber-800 border-amber-200', icon: '⌂' },
+  history: { label: 'Mốc lịch sử', dot: 'bg-red-600', chip: 'bg-red-50 text-red-800 border-red-200', icon: '★' },
 };
 
-const generateIndividualTimelineEvents = (
-  person: Person,
-  getPerson: (id: string | undefined) => Person | undefined,
-  getChildren: (personId: string) => Person[]
-): TimelineEvent[] => {
-  const personEvents: TimelineEvent[] = [];
+/** National milestones shown for context when "Mốc lịch sử" is on. */
+const HISTORY: { date: string; text: string }[] = [
+  { date: '1858-09-01', text: 'Liên quân Pháp – Tây Ban Nha nổ súng tấn công Đà Nẵng' },
+  { date: '1930-02-03', text: 'Thành lập Đảng Cộng sản Việt Nam' },
+  { date: '1945-09-02', text: 'Chủ tịch Hồ Chí Minh đọc Tuyên ngôn Độc lập' },
+  { date: '1954-05-07', text: 'Chiến thắng Điện Biên Phủ' },
+  { date: '1975-04-30', text: 'Giải phóng miền Nam, thống nhất đất nước' },
+  { date: '1986-12-18', text: 'Đại hội VI, khởi xướng Đổi mới' },
+];
 
-  if (person.birthDate) {
-    personEvents.push({
-      date: new Date(person.birthDate),
-      type: 'Sinh',
-      people: [person],
-      description: 'chào đời',
-    });
-  }
+const shortName = (p: Person) => splitNameNote(p.name).main;
+const formatDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const isFullDate = (iso?: string): iso is string => !!iso && /^\d{4}-\d{2}-\d{2}$/.test(iso);
+const ageAt = (p: Person, iso: string) => (p.birthDate ? calculateAge(p.birthDate, iso) : null);
 
-  if (person.spouseIds) {
-    person.spouseIds.forEach(spouseId => {
-      const spouse = getPerson(spouseId);
-      const weddingDate = spouse && getWeddingDate(person, spouse);
-      if (spouse && weddingDate) {
-        personEvents.push({
-          date: new Date(weddingDate),
-          type: 'Cưới',
-          people: [person, spouse],
-          description: 'kết hôn với',
-        });
-      }
-    });
-  }
-
-  const children = getChildren(person.id);
-  children.forEach(child => {
-    if (child.birthDate) {
-      personEvents.push({
-        date: new Date(child.birthDate),
-        type: 'Sinh',
-        people: [child],
-        description: 'chào đời',
-        contextText: `(Con của ${person.name})`,
+/** Every dated life event in the family, oldest first. */
+const buildEvents = (peopleList: Person[], people: People): TimelineEvent[] => {
+  const events: TimelineEvent[] = [];
+  peopleList.forEach((p) => {
+    if (isFullDate(p.birthDate)) {
+      const parents = [p.fatherId, p.motherId].map((id) => id && people[id]).filter((x): x is Person => !!x);
+      events.push({
+        key: `b-${p.id}`, date: p.birthDate, kind: 'birth', people: [p], verb: 'chào đời',
+        detail: parents.length > 0 ? `${p.gender === Gender.Female ? 'Con gái' : p.gender === Gender.Male ? 'Con trai' : 'Con'} của ${parents.map(shortName).join(' và ')}` : undefined,
       });
+    }
+    p.spouseIds?.forEach((sid) => {
+      const spouse = people[sid];
+      const date = spouse && getWeddingDate(p, spouse);
+      if (!spouse || !isFullDate(date) || p.id > sid) return;
+      const ages = [ageAt(p, date), ageAt(spouse, date)];
+      events.push({
+        key: `w-${p.id}-${sid}`, date, kind: 'wedding', people: [p, spouse], verb: 'kết hôn với',
+        detail: ages.every((a) => a !== null) ? `Lúc ${ages[0]} và ${ages[1]} tuổi` : undefined,
+      });
+    });
+    if (isFullDate(p.deathDate)) {
+      const lunar = isoToLunar(p.deathDate);
+      events.push({
+        key: `d-${p.id}`, date: p.deathDate, kind: 'death', people: [p], verb: 'qua đời',
+        detail: [describeLifespan(p), lunar && `ngày ${formatLunarDate(lunar)} âm lịch`].filter(Boolean).join(' · '),
+      });
+    }
+    if (isFullDate(p.burial?.reburialDate)) {
+      events.push({ key: `r-${p.id}`, date: p.burial!.reburialDate!, kind: 'reburial', people: [p], verb: 'được cải táng', detail: p.burial?.plot });
     }
   });
-
-  if (person.deathDate) {
-    personEvents.push({
-      date: new Date(person.deathDate),
-      type: 'Mất',
-      people: [person],
-      description: 'từ trần',
-    });
-  }
-
-  return personEvents.sort((a, b) => a.date.getTime() - b.date.getTime());
+  return events.sort((a, b) => a.date.localeCompare(b.date));
 };
 
+const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, people, onViewPerson, findRelationship }) => {
+  const [scope, setScope] = useState<Scope>('all');
+  const [branch, setBranch] = useState<string>('');
+  const [focusPerson, setFocusPerson] = useState<Person | null>(null);
+  const [kinds, setKinds] = useState<Set<EventKind>>(new Set(['birth', 'wedding', 'death', 'reburial']));
+  const decadeRefs = useRef<Record<number, HTMLElement | null>>({});
 
-const formatDate = (date: Date) => {
-  return date.toLocaleDateString('vi-VN', { year: 'numeric', month: 'long', day: 'numeric' });
-};
+  const branches = useMemo(() => [...new Set(peopleList.map((p) => p.branch).filter(Boolean) as string[])].sort(), [peopleList]);
+  const allEvents = useMemo(() => buildEvents(peopleList, people), [peopleList, people]);
 
-const TimelineView: React.FC<TimelineViewProps> = ({ peopleList, getPerson, onViewPerson, getChildren }) => {
-  const [viewMode, setViewMode] = useState<'all' | 'branch' | 'individual'>('all');
-  const [selectedBranch, setSelectedBranch] = useState<string>('all');
-  const [selectedIndividual, setSelectedIndividual] = useState<Person | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Person[]>([]);
-  const searchContainerRef = useRef<HTMLDivElement>(null);
-
-  const branches = useMemo(() => {
-    const branchSet = new Set<string>();
-    peopleList.forEach(p => {
-        if (p.branch) branchSet.add(p.branch);
-    });
-    return Array.from(branchSet).sort();
-  }, [peopleList]);
-
-  useEffect(() => {
-    if (searchQuery.trim() === '') {
-      setSearchResults([]);
-      return;
-    }
-    const lowercasedQuery = searchQuery.toLowerCase();
-    setSearchResults(peopleList.filter(p => p.name.toLowerCase().includes(lowercasedQuery)));
-  }, [searchQuery, peopleList]);
-  
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
-        setSearchQuery('');
+  /** Close family of the focused person, with how each relates to them. */
+  const circle = useMemo(() => {
+    if (!focusPerson) return null;
+    const ids = new Map<string, string>([[focusPerson.id, 'Bản thân']]);
+    const add = (p?: Person) => { if (p && !ids.has(p.id)) ids.set(p.id, findRelationship(p.id, focusPerson.id)); };
+    [focusPerson.fatherId, focusPerson.motherId, focusPerson.adoptiveFatherId, focusPerson.adoptiveMotherId].forEach((id) => add(id ? people[id] : undefined));
+    focusPerson.spouseIds?.forEach((id) => add(people[id]));
+    peopleList.forEach((c) => {
+      if ([c.fatherId, c.motherId, c.adoptiveFatherId, c.adoptiveMotherId].includes(focusPerson.id)) {
+        add(c);
+        peopleList.forEach((g) => { if ([g.fatherId, g.motherId].includes(c.id)) add(g); });
       }
+    });
+    return ids;
+  }, [focusPerson, people, peopleList, findRelationship]);
+
+  const scoped = useMemo(() => allEvents.filter((e) => {
+    if (scope === 'branch' && branch) return e.people.some((p) => p.branch === branch);
+    if (scope === 'individual') return !!circle && e.people.some((p) => circle.has(p.id));
+    return true;
+  }), [allEvents, scope, branch, circle]);
+
+  const counts = useMemo(() => {
+    const c: Record<EventKind, number> = { birth: 0, wedding: 0, death: 0, reburial: 0, history: HISTORY.length };
+    scoped.forEach((e) => { c[e.kind]++; });
+    return c;
+  }, [scoped]);
+
+  const visible = useMemo(() => {
+    const list = scoped.filter((e) => kinds.has(e.kind));
+    if (kinds.has('history') && list.length > 0) {
+      const dates = list.map((e) => e.date).sort();
+      const [from, to] = [dates[0], dates[dates.length - 1]];
+      HISTORY.filter((h) => h.date >= from && h.date <= to).forEach((h) => list.push({ key: `h-${h.date}`, date: h.date, kind: 'history', people: [], verb: h.text }));
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    // Newest first: the most recent events at the top.
+    return list.sort((a, b) => b.date.localeCompare(a.date));
+  }, [scoped, kinds]);
 
-  const timelineEvents = useMemo(() => {
-    if (viewMode === 'individual' && selectedIndividual) {
-      return generateIndividualTimelineEvents(selectedIndividual, getPerson, getChildren);
-    }
-    const peopleToProcess = viewMode === 'branch' && selectedBranch !== 'all'
-      ? peopleList.filter(p => p.branch === selectedBranch)
-      : peopleList;
-    return generateTimelineEvents(peopleToProcess, getPerson);
-  }, [viewMode, selectedBranch, selectedIndividual, peopleList, getPerson, getChildren]);
+  const byDecade = useMemo(() => {
+    const groups = new Map<number, TimelineEvent[]>();
+    visible.forEach((e) => {
+      const decade = Math.floor(Number(e.date.slice(0, 4)) / 10) * 10;
+      groups.set(decade, [...(groups.get(decade) ?? []), e]);
+    });
+    return [...groups.entries()];
+  }, [visible]);
+  const maxPerDecade = Math.max(1, ...byDecade.map(([, list]) => list.filter((e) => e.kind !== 'history').length));
 
-  const eventsByYear = useMemo(() => {
-    return timelineEvents.reduce((acc, event) => {
-      const year = event.date.getFullYear();
-      if (!acc[year]) acc[year] = [];
-      acc[year].push(event);
-      return acc;
-    }, {} as Record<number, TimelineEvent[]>);
-  }, [timelineEvents]);
+  const toggleKind = (kind: EventKind) => setKinds((prev) => {
+    const next = new Set(prev);
+    if (next.has(kind)) next.delete(kind); else next.add(kind);
+    return next;
+  });
 
-  const sortedYears = Object.keys(eventsByYear).map(Number).sort((a, b) => a - b);
-  const yearRefs = useRef<Record<number, HTMLDivElement | null>>({});
-
-  useEffect(() => {
-    const currentYear = new Date().getFullYear();
-    let targetYear: number | null = null;
-    const futureOrCurrentYears = sortedYears.filter(year => year >= currentYear);
-    targetYear = futureOrCurrentYears.length > 0 ? Math.min(...futureOrCurrentYears) : (sortedYears.length > 0 ? sortedYears[sortedYears.length - 1] : null);
-    
-    const targetElement = targetYear ? yearRefs.current[targetYear] : null;
-    if (targetElement) {
-        const timer = setTimeout(() => targetElement.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
-        return () => clearTimeout(timer);
-    }
-  }, [sortedYears, viewMode, selectedBranch, selectedIndividual]);
-
-
-  const PersonLink: React.FC<{ person: Person, className?: string }> = ({ person, className }) => (
-    <button onClick={() => onViewPerson(person)} className={`font-bold hover:underline ${className}`}>
-      {person.name}
-    </button>
+  const scopeButton = (value: Scope, label: string) => (
+    <button
+      onClick={() => setScope(value)}
+      className={`px-3 py-1.5 text-sm font-semibold rounded-lg ${scope === value ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+    >{label}</button>
   );
 
-  const eventStyles: Record<TimelineEventType, { bg: string, text: string, border: string }> = {
-    'Sinh': { bg: 'bg-cyan-50', text: 'text-cyan-800', border: 'border-cyan-200' },
-    'Mất': { bg: 'bg-slate-100', text: 'text-slate-800', border: 'border-slate-200' },
-    'Cưới': { bg: 'bg-rose-50', text: 'text-rose-800', border: 'border-rose-200' },
-  };
-  
-  const handleViewModeChange = (mode: 'all' | 'branch' | 'individual') => {
-      setViewMode(mode);
-      setSelectedBranch('all');
-      setSelectedIndividual(null);
-      setSearchQuery('');
-  };
+  const NameLink: React.FC<{ p: Person }> = ({ p }) => (
+    <button onClick={() => onViewPerson(p)} className="font-semibold text-gray-900 hover:text-blue-700 hover:underline">{shortName(p)}</button>
+  );
 
-  const getTitle = () => {
-      if(viewMode === 'branch' && selectedBranch !== 'all') return `Dòng Thời Gian: ${selectedBranch}`;
-      if(viewMode === 'individual' && selectedIndividual) return `Dòng Thời Gian: ${selectedIndividual.name}`;
-      return 'Dòng Thời Gian Toàn Gia Tộc';
-  }
-
-  let eventCounter = 0;
+  const years = visible.filter((e) => e.kind !== 'history').map((e) => Number(e.date.slice(0, 4)));
 
   return (
-    <div className="bg-white p-4 sm:p-6 rounded-lg">
-      <h1 className="text-3xl font-bold text-gray-800 mb-4 text-center">{getTitle()}</h1>
-      
-      <div className="mb-8 p-3 bg-gray-50 rounded-lg flex flex-col sm:flex-row items-center justify-center gap-4 sticky top-[88px] z-20 shadow-xs">
-        <div className="bg-gray-200 p-1 rounded-lg flex items-center shrink-0">
-            {([['all', 'Toàn Gia Tộc'], ['branch', 'Theo Chi/Phái'], ['individual', 'Cá Nhân']] as const).map(([mode, label]) => (
-                <button
-                    key={mode}
-                    onClick={() => handleViewModeChange(mode)}
-                    className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-colors ${viewMode === mode ? 'bg-white text-blue-600 shadow-xs' : 'bg-transparent text-gray-600 hover:bg-gray-300'}`}
-                >{label}</button>
-            ))}
+    <div className="space-y-4">
+      {/* Controls */}
+      <div className="bg-white rounded-xl border shadow-xs p-3 flex flex-wrap items-center gap-3">
+        <div className="flex gap-1 bg-gray-50 rounded-lg p-1">
+          {scopeButton('all', 'Toàn tộc')}
+          {scopeButton('branch', 'Theo chi')}
+          {scopeButton('individual', 'Một người')}
         </div>
-
-        {viewMode === 'branch' && (
-            <select
-                value={selectedBranch}
-                onChange={(e) => setSelectedBranch(e.target.value)}
-                className="w-full sm:w-auto h-10 border border-gray-300 rounded-lg bg-white px-3 focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50 transition"
+        {scope === 'branch' && (
+          <select value={branch} onChange={(e) => setBranch(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm" aria-label="Chọn chi">
+            <option value="">Chọn chi…</option>
+            {branches.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        )}
+        {scope === 'individual' && (
+          focusPerson ? (
+            <span className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full bg-blue-50 border border-blue-200 text-sm">
+              <PersonAvatar person={focusPerson} size="sm" className="w-7! h-7!" />
+              <b>{shortName(focusPerson)}</b> và gia đình gần
+              <button onClick={() => setFocusPerson(null)} className="ml-1 text-gray-500 hover:text-gray-800" aria-label="Bỏ chọn">✕</button>
+            </span>
+          ) : (
+            <div className="w-72"><PersonPicker people={peopleList} onPick={setFocusPerson} placeholder="Chọn một người…" /></div>
+          )
+        )}
+        <div className="flex flex-wrap gap-1.5 md:ml-auto">
+          {(Object.keys(KIND_STYLE) as EventKind[]).map((kind) => (
+            <button
+              key={kind}
+              onClick={() => toggleKind(kind)}
+              aria-pressed={kinds.has(kind)}
+              className={`px-2.5 py-1 rounded-full border text-xs font-semibold transition ${kinds.has(kind) ? KIND_STYLE[kind].chip : 'bg-white text-gray-400 border-gray-200 line-through'}`}
             >
-                <option value="all">Tất cả các chi</option>
-                {branches.map(branch => <option key={branch} value={branch}>{branch}</option>)}
-            </select>
-        )}
-
-        {viewMode === 'individual' && (
-            <div className="relative w-full sm:w-64" ref={searchContainerRef}>
-                {selectedIndividual ? (
-                    <div className="flex items-center justify-between h-10 pl-3 pr-1 border border-gray-300 rounded-lg bg-gray-100">
-                        <span className="font-semibold text-gray-700">{selectedIndividual.name}</span>
-                        <button onClick={() => setSelectedIndividual(null)} className="p-1 text-gray-500 hover:text-gray-800 hover:bg-gray-200 rounded-full">
-                            <XIcon className="w-4 h-4" />
-                        </button>
-                    </div>
-                ) : (
-                    <>
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <SearchIcon className="h-5 w-5 text-gray-400" />
-                        </div>
-                        <input
-                            type="text"
-                            placeholder="Tìm và chọn một người..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            className="w-full h-10 pl-10 pr-3 border border-gray-300 rounded-lg bg-white focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50 transition"
-                        />
-                         {searchQuery && (
-                            <div className="absolute mt-1 w-full rounded-md bg-white shadow-lg z-10 max-h-60 overflow-auto border">
-                                <ul>
-                                    {searchResults.length > 0 ? searchResults.map(p => (
-                                        <li key={p.id} onClick={() => { setSelectedIndividual(p); setSearchQuery(''); }} className="px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 cursor-pointer flex items-center gap-2">
-                                            {p.photoUrl ? (
-                                                <img src={p.photoUrl} alt={p.name} className="w-7 h-7 rounded-full object-cover" />
-                                            ) : (
-                                                <span className="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center"><UserIcon className="w-4 h-4 text-gray-500" /></span>
-                                            )}
-                                            <span>{p.name}</span>
-                                        </li>
-                                    )) : <li className="px-3 py-2 text-sm text-gray-500">Không tìm thấy.</li>}
-                                </ul>
-                            </div>
-                        )}
-                    </>
-                )}
-            </div>
-        )}
+              {KIND_STYLE[kind].icon} {KIND_STYLE[kind].label} <span className="opacity-60">{counts[kind]}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      {timelineEvents.length === 0 ? (
-          <div className="text-center bg-gray-50 p-12 rounded-lg">
-            <h2 className="text-2xl font-semibold mb-4 text-gray-700">Dòng thời gian trống</h2>
-            <p className="text-gray-500">
-                {viewMode === 'individual' && !selectedIndividual && 'Vui lòng chọn một người để xem dòng thời gian của họ.'}
-                {viewMode !== 'individual' && 'Không có sự kiện nào phù hợp với lựa chọn của bạn.'}
-            </p>
-          </div>
-      ) : (
-        <div className="relative wrap p-2 md:p-10">
-            <div className="absolute border-2 border-gray-200 rounded-full" style={{ left: '50%', transform: 'translateX(-1px)', top: '4rem', bottom: '0' }}></div>
-            {sortedYears.map((year) => (
-            <React.Fragment key={year}>
-                <div ref={el => { yearRefs.current[year] = el; }} className="mb-8 flex justify-center items-center w-full">
-                <div className="z-10 bg-white text-gray-700 font-bold text-lg rounded-full px-6 py-2 shadow-md border-2 border-gray-200">
-                    Năm {year}
-                </div>
-                </div>
-
-                {eventsByYear[year].map((event) => {
-                const isCardOnLeft = eventCounter % 2 === 0;
-                eventCounter++;
-                const styles = eventStyles[event.type];
-
-                return (
-                    <div key={`${event.type}-${event.date.toISOString()}-${event.people.map(p => p.id).join('-')}-${event.contextText ?? ''}`} className={`mb-8 flex items-center w-full ${isCardOnLeft ? 'justify-start' : 'justify-end'}`}>
-                    <div className={`w-1/2 ${isCardOnLeft ? 'pr-8' : 'pl-8'}`}>
-                        <div className={`relative p-4 rounded-xl shadow-lg border cursor-pointer hover:shadow-xl transition-shadow ${styles.bg} ${styles.border}`} onClick={() => onViewPerson(event.people[0])}>
-                            <div className={`absolute h-4 w-4 top-1/2 -mt-2 transform rotate-45 ${styles.bg} ${isCardOnLeft ? 'right-0 -mr-2' : 'left-0 -ml-2'}`}></div>
-                            <div className="flex items-center mb-2">
-                                {event.people.map((p, idx) => (
-                                p.photoUrl ? (
-                                    <img key={p.id} src={p.photoUrl} alt={p.name} title={p.name} className={`w-10 h-10 rounded-full object-cover border-2 border-white shadow-sm ${idx > 0 ? '-ml-3' : ''} ${p.deathDate ? 'grayscale' : ''}`} />
-                                ) : (
-                                    <div key={p.id} title={p.name} className={`w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center border-2 border-white shadow-sm ${idx > 0 ? '-ml-3' : ''} ${p.deathDate ? 'grayscale' : ''}`}>
-                                    <UserIcon className="w-6 h-6 text-gray-500" />
-                                    </div>
-                                )
-                                ))}
-                            </div>
-                            <p className="text-xs font-semibold text-gray-500 mb-2">{formatDate(event.date)}</p>
-                            <p className={`text-base leading-tight ${styles.text}`}>
-                                {event.type === 'Cưới' ? (
-                                <>
-                                    <PersonLink person={event.people[0]} className={styles.text} /> {event.description}{' '}
-                                    <PersonLink person={event.people[1]} className={styles.text} />.
-                                </>
-                                ) : (
-                                <>
-                                    <PersonLink person={event.people[0]} className={styles.text} /> {event.description}.
-                                </>
-                                )}
-                                {event.contextText && <span className="text-sm italic ml-1 opacity-80">{event.contextText}</span>}
-                            </p>
-                        </div>
-                    </div>
-                    <div className="z-20 flex items-center" style={{ [isCardOnLeft ? 'marginLeft' : 'marginRight']: '-24px' }}>
-                        <TimelineEventIcon type={event.type} />
-                    </div>
-                    </div>
-                );
-                })}
-            </React.Fragment>
-            ))}
+      {byDecade.length === 0 ? (
+        <div className="bg-white rounded-xl border p-12 text-center text-gray-500">
+          {scope === 'individual' && !focusPerson ? 'Chọn một người để xem các sự kiện của họ và gia đình gần.'
+            : scope === 'branch' && !branch ? 'Chọn một chi để xem dòng thời gian của chi đó.'
+            : 'Không có sự kiện nào có ngày tháng đầy đủ phù hợp với bộ lọc.'}
         </div>
+      ) : (
+        <>
+          {/* Summary and decade navigator: bar height = number of events in that decade. */}
+          <div className="bg-white rounded-xl border shadow-xs p-4">
+            <p className="text-sm text-gray-600">
+              <b className="text-gray-900">{visible.filter((e) => e.kind !== 'history').length}</b> sự kiện
+              {years.length > 0 && <> · từ năm <b>{Math.min(...years)}</b> đến <b>{Math.max(...years)}</b> ({Math.max(...years) - Math.min(...years)} năm)</>}
+            </p>
+            <div className="mt-3 flex items-end gap-1 overflow-x-auto pb-1">
+              {/* The decade bars read left to right in time, while the list below runs newest first. */}
+              {[...byDecade].reverse().map(([decade, list]) => {
+                const n = list.filter((e) => e.kind !== 'history').length;
+                return (
+                  <button
+                    key={decade}
+                    onClick={() => decadeRefs.current[decade]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    className="group flex flex-col items-center gap-1 min-w-[42px]"
+                    title={`Thập niên ${decade}: ${n} sự kiện`}
+                  >
+                    <span className="w-6 rounded-t bg-blue-200 group-hover:bg-blue-500 transition" style={{ height: `${8 + (n / maxPerDecade) * 40}px` }} />
+                    <span className="text-[11px] text-gray-500 group-hover:text-blue-700">{decade}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Timeline */}
+          <div className="bg-white rounded-xl border shadow-xs">
+            {byDecade.map(([decade, list]) => (
+              <section key={decade} ref={(el) => { decadeRefs.current[decade] = el; }} className="scroll-mt-24">
+                <h3 className="sticky top-14 md:top-16 z-10 bg-white/95 backdrop-blur border-b px-5 py-2 text-sm font-bold text-gray-700">
+                  Thập niên {decade}
+                  <span className="ml-2 font-normal text-gray-400">{list.filter((e) => e.kind !== 'history').length} sự kiện</span>
+                </h3>
+                <ol className="relative px-5 py-3">
+                  <span className="absolute left-[128px] top-0 bottom-0 w-px bg-gray-200" aria-hidden="true" />
+                  {list.map((e) => {
+                    const style = KIND_STYLE[e.kind];
+                    const own = scope === 'individual' && focusPerson && e.people.some((p) => p.id === focusPerson.id);
+                    const relation = scope === 'individual' && circle && e.people.map((p) => circle.get(p.id)).find(Boolean);
+                    return (
+                      <li key={e.key} className="relative grid grid-cols-[96px_1fr] gap-x-6 py-2">
+                        <div className="text-right">
+                          <p className="text-base font-bold text-gray-800 tabular-nums leading-tight">{e.date.slice(0, 4)}</p>
+                          <p className="text-xs text-gray-400 tabular-nums">{formatDay(e.date)}</p>
+                        </div>
+                        <span className={`absolute left-[102px] top-4 w-3 h-3 rounded-full ring-4 ring-white z-[1] ${style.dot}`} aria-hidden="true" />
+                        {e.kind === 'history' ? (
+                          <div className="rounded-lg border border-dashed border-red-200 bg-red-50/50 px-3 py-2 text-sm text-red-900">
+                            <span className="text-xs font-semibold uppercase tracking-wide text-red-500 mr-2">{style.icon} Lịch sử</span>{e.verb}
+                          </div>
+                        ) : (
+                          <div className={`rounded-lg border px-3 py-2 flex items-center gap-3 ${own ? 'border-blue-300 bg-blue-50/40' : 'border-gray-100 hover:border-gray-300'} transition`}>
+                            <div className="flex -space-x-3 shrink-0">
+                              {e.people.map((p) => <PersonAvatar key={p.id} person={p} size="md" ring />)}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm text-gray-700">
+                                <NameLink p={e.people[0]} /> {e.verb} {e.people[1] && <NameLink p={e.people[1]} />}
+                              </p>
+                              {e.detail && <p className="font-serif italic text-xs text-gray-500">{e.detail}</p>}
+                            </div>
+                            <div className="hidden sm:flex flex-col items-end gap-1 shrink-0">
+                              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${style.chip}`}>{style.icon} {style.label}</span>
+                              {relation && relation !== 'Bản thân' && <span className="text-[11px] text-blue-700">{relation}</span>}
+                              {!relation && e.people[0].branch && <span className="text-[11px] text-indigo-600">{e.people[0].branch}</span>}
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

@@ -9,6 +9,11 @@ export default defineConfig({
     host: '127.0.0.1',
   },
   plugins: [react()],
+  // Leaflet is only reached through a lazy import; pre-bundle it at startup so opening the
+  // map the first time doesn't make Vite re-optimize and reload the page.
+  optimizeDeps: {
+    include: ['leaflet', 'react-leaflet'],
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),

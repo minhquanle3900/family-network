@@ -14,11 +14,55 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
 - **Thành viên**: cha mẹ ruột và nuôi, nhiều vợ/chồng với ngày cưới riêng từng cuộc hôn nhân;
   ảnh đại diện dán URL hoặc tải từ máy (tự thu nhỏ còn 256px để vừa bộ nhớ trình duyệt);
   kiểm tra dữ liệu (ngày mất trước ngày sinh, cha mẹ sinh sau con, quan hệ vòng).
+- **Hồ sơ thành viên** (bấm vào một người): các tab *Tổng quan* (ngày sinh/mất kèm âm lịch, giỗ
+  sắp tới, tiểu sử, cột mốc cuộc đời), *Gia đình* (cha mẹ, vợ/chồng, anh chị em, con, cháu — bấm để
+  chuyển sang hồ sơ người đó, có nút quay lại), *Mộ phần & thờ tự*, *Xác định quan hệ*.
+- **Liên hệ & nhà ở**: nhiều số điện thoại, email, Zalo, Facebook, Messenger, TikTok, Instagram,
+  YouTube, Telegram, Viber; nhiều địa chỉ nhà (nhà riêng, quê quán, nơi làm việc) có vị trí bản đồ,
+  nút Gọi / Zalo / Chỉ đường. Nhà hiện trên bản đồ (lớp *Nhà ở*) và đưa được vào lộ trình thăm họ hàng.
+- **Cây trực hệ** trong hồ sơ: tổ tiên (ông bà nội/ngoại, cụ, kỵ) và con cháu của một người, có nút
+  tô sáng dòng trực hệ trên cây lớn.
+- **Xác định quan hệ giữa 2 người**: tab *Quan hệ* trong hồ sơ (chọn người thứ hai), hoặc nút *Xác định
+  quan hệ* trên thanh công cụ của trang Cây rồi bấm lần lượt 2 người trên cây. Hiện cách xưng hô hai chiều, đường liên hệ từng bước
+  và *tô sáng đường liên hệ trên cây*.
 - **Tìm quan hệ**: xưng hô tiếng Việt — nội/ngoại, Chú/Bác/Cô/Cậu/Dì theo thứ bậc, anh/chị/em họ
   theo vai vế, quan hệ thông gia (con dâu, con rể, bố vợ, thím, mợ, dượng, cột chèo…).
 - **Sự kiện sắp tới**: giỗ theo **âm lịch** (giỗ đầu, giỗ hết), lễ 100 ngày, sinh nhật, mừng thọ,
-  đầy tháng, kỷ niệm ngày cưới.
-- **Dòng thời gian** toàn tộc / theo chi / cá nhân và **bảng tin** thống kê.
+  đầy tháng, kỷ niệm ngày cưới; hôm nay kèm ngày âm, 3 sự kiện gần nhất, lịch theo tháng có ngày âm,
+  nơi tổ chức và người liên hệ; tải tệp **.ics** để đưa vào lịch điện thoại (nhắc trước 2 ngày).
+- **Dòng thời gian**: toàn tộc, theo chi hoặc một người và gia đình gần; nhóm theo thập niên (biểu đồ
+  điều hướng), lọc sinh/cưới/mất/cải táng, tùy chọn hiện mốc lịch sử đất nước. **Thống kê**: số thành viên, số đời, chi, tuổi thọ trung bình,
+  độ đầy đủ dữ liệu; biểu đồ theo đời (còn sống / đã mất), giới tính, số người sinh theo thập niên, tuổi
+  thọ, theo chi; người nổi bật; mỗi biểu đồ có bảng số liệu.
+- **Danh sách**: bảng hoặc thẻ; tìm theo tên/vai vế/tiểu sử; lọc còn sống/đã mất, giới tính, chi; sắp
+  xếp và nhóm theo đời hoặc chi; xuất Excel (CSV).
+- **Cây gia phả**: tên lớn, vai vế chữ nghiêng nhỏ (tự tính: Thủy tổ, Trưởng nam, Út nữ, Vợ cả của…;
+  hoặc tự ghi ở ô *Vai vế*), nhãn *Đời N* bên trái, thu gọn/mở từng nhánh, tìm và nhảy tới một người,
+  toàn màn hình; mở ở mức phóng đọc được, *Xem toàn cây* để thấy hết.
+- **Mộ phần & nơi thờ tự** (tab *Bản đồ*): với mỗi người đã mất, lưu nghĩa trang/khu mộ, vị trí
+  trong khu mộ, loại mộ, ngày cải táng, tọa độ ngôi mộ; nơi thờ (nhà thờ họ, từ đường, chùa, nhà
+  riêng) và người giữ hương hỏa. Địa điểm dùng chung cho nhiều người, có tọa độ, địa chỉ, người
+  trông nom. Bản đồ hiển thị mộ, khu mộ, nơi thờ (bản đồ đường hoặc ảnh vệ tinh), lọc theo chi,
+  danh sách người chưa có vị trí mộ, nút *Chỉ đường* mở Google Maps, *Vị trí của tôi* khi đang
+  ở nghĩa trang. Nhập tọa độ bằng cách bấm lên bản đồ, dùng GPS của điện thoại, hoặc dán tọa độ /
+  link Google Maps. Mộ chưa có tọa độ riêng hiển thị tại vị trí khu mộ (ghim viền đứt).
+  Bản đồ giới hạn trong khu vực Việt Nam (kể cả Hoàng Sa, Trường Sa), mặc định *Vệ tinh + đường phố*,
+  tự thu phóng tới các khu mộ của dòng họ và luôn hiện tên khu mộ. Chỉ dùng nền bản đồ Esri (đã
+  kiểm tra không vẽ "đường lưỡi bò"); app tự ghi nhãn "Quần đảo Hoàng Sa (Việt Nam)", "Quần đảo
+  Trường Sa (Việt Nam)", "Biển Đông". Cần Internet để tải nền bản đồ.
+  - Mỗi ngôi mộ có ghim riêng kèm tên người mất và năm mất (tên tự xếp để không chồng lên nhau;
+    phóng to hoặc bấm *Xem từng ngôi mộ* trong popup khu mộ để thấy hết). Nhiều mộ chỉ biết khu mộ
+    được xếp tỏa quanh vị trí khu mộ. Trong hồ sơ, *Đánh dấu mộ trên bản đồ* mở bản đồ để bấm
+    chọn vị trí mộ của người đó.
+  - Gắn vị trí ngay trên bản đồ: *Đặt trên bản đồ* (bấm vào chỗ ngôi mộ), *Dùng GPS hiện tại* /
+    *Lấy GPS tại đây* (đứng cạnh mộ và bấm), *Kéo chỉnh vị trí* (kéo ghim); *Sao chép tọa độ* và
+    *Chia sẻ link* Google Maps cho người thân.
+  - *Lộ trình tảo mộ*: tích chọn nhiều ngôi mộ, *Sắp xếp gần nhất*, mở một chỉ đường Google Maps qua
+    lần lượt các mộ (tối đa 10 điểm). Lọc *mộ có giỗ trong 90 ngày tới*; ảnh ngôi mộ/bia mộ trong popup.
+  - *Thêm vị trí mộ & nơi thờ mẫu*: thêm khu mộ/nhà thờ họ mẫu và xếp mộ mẫu theo đời cho những
+    người đã mất chưa có vị trí (không đổi vị trí đã nhập) — để thử tính năng với dữ liệu sẵn có.
+  - Trên cây gia phả, người đã mất hiện ngày giỗ âm lịch; thông tin mộ phần và thờ tự nằm trong
+    hồ sơ chi tiết của từng người.
 - **Dữ liệu**: sao lưu/khôi phục JSON; xuất và nhập GEDCOM 5.5.1 (giữ con nuôi, ngày cưới, chi/phái,
   ảnh) để trao đổi với các phần mềm gia phả khác.
 
@@ -27,6 +71,13 @@ vì xoá dữ liệu trình duyệt sẽ mất toàn bộ gia phả.
 Chuyển đổi theo thuật toán của Hồ Ngọc Đức, múi giờ UTC+7 từ năm 1968 và UTC+8 cho các năm trước
 đó (lịch Việt Nam trước 1968 tính theo múi giờ Bắc Kinh). Giỗ của người mất vào tháng nhuận được
 tính vào tháng thường cùng số; ngày 30 rơi vào tháng thiếu thì lùi về ngày 29.
+
+## Giao diện
+
+Thanh trên cùng gồm tên gia phả, các trang, ô tìm người, menu dữ liệu và nút thêm thành viên; trên
+điện thoại các trang chuyển xuống thanh điều hướng dưới cùng. Mọi hộp thoại dùng chung một khung (giữa
+màn hình trên máy tính, trượt từ dưới lên trên điện thoại; Esc hoặc bấm nền để đóng), xác nhận xoá và
+thông báo hiển thị trong app thay cho hộp thoại của trình duyệt.
 
 ## Chạy trên máy
 
@@ -53,4 +104,6 @@ Thư mục `dist/` sau khi build là trang tĩnh, triển khai được lên b�
 | `utils/relationship.ts` | Tính quan hệ và cách xưng hô |
 | `utils/lunarCalendar.ts` | Chuyển đổi âm – dương lịch, can chi |
 | `utils/marriage.ts` | Ngày cưới theo từng cuộc hôn nhân |
-| `utils/gedcom.ts`, `utils/backup.ts` | Nhập/xuất GEDCOM, sao lưu/khôi phục JSON |
+| `utils/gedcom.ts`, `utils/backup.ts` | Nhập/xuất GEDCOM (mộ phần qua `BURI/PLAC/MAP`), sao lưu/khôi phục JSON |
+| `utils/geo.ts` | Đọc tọa độ (số, độ-phút-giây, link Google Maps), vị trí mộ, link chỉ đường |
+| `components/map/` | Bản đồ (Leaflet, tải khi mở tab), chọn tọa độ, form địa điểm, phần mộ phần/thờ tự trong form |

@@ -1,142 +1,151 @@
 import React, { memo } from 'react';
 import { Handle, Position } from 'reactflow';
 import { Person, Gender } from '../types';
-import UserIcon from './icons/UserIcon';
 import PlusIcon from './icons/PlusIcon';
 import PencilIcon from './icons/PencilIcon';
 import TrashIcon from './icons/TrashIcon';
 import SubtreeIcon from './icons/SubtreeIcon';
-import CornerRibbonIcon from './icons/CornerRibbonIcon';
-import { calculateAge, calculateAgeInMonths, MAX_PLAUSIBLE_AGE } from '../utils/calculateAge';
 import MaleIcon from './icons/MaleIcon';
 import FemaleIcon from './icons/FemaleIcon';
+import PersonAvatar from './PersonAvatar';
+import { describeLifespan } from '../utils/calculateAge';
+import { nameAnnotation, splitNameNote } from '../utils/familyRoles';
 
-// Using memo for performance optimization in React Flow
-const FamilyNode = memo(({ data }: { data: any }) => {
-  const { 
-    person, 
-    onView, 
-    onEdit, 
-    onDelete, 
-    onAddChild, 
-    onSetRoot, 
-    showAvatar, 
-    isLinkingActive, 
-    isSelectedForLinking 
+export interface FamilyNodeData {
+  person: Person;
+  onView: (person: Person) => void;
+  onEdit: (person: Person) => void;
+  onDelete: (id: string) => void;
+  onAddChild: (fatherId?: string, motherId?: string) => void;
+  onSetRoot: (id: string) => void;
+  onToggleCollapse: (id: string) => void;
+  showAvatar: boolean;
+  isLinkingActive: boolean;
+  isSelectedForLinking: boolean;
+  /** On the relationship path being highlighted. */
+  isHighlighted: boolean;
+  /** Just found with the tree search. */
+  isFocused: boolean;
+  lunarDeathLabel: string | null;
+  /** Position in the family (vai vế), from the person's title or computed. */
+  role?: string;
+  /** Children in the family tree; undefined for spouses who married in. */
+  childCount?: number;
+  isCollapsed: boolean;
+}
+
+/** Years only ("1880 – 1950", "1940 –"), which stays readable when the tree is zoomed out. */
+const lifeYears = (p: Person) => {
+  const born = p.birthDate?.slice(0, 4);
+  const died = p.deathDate?.slice(0, 4);
+  if (!born && !died) return null;
+  return `${born ?? '?'} – ${died ?? (p.deathDate ? '?' : '')}`.trim();
+};
+
+const ActionButton: React.FC<{ title: string; onClick: () => void; className: string; children: React.ReactNode }> = ({ title, onClick, className, children }) => (
+  <button
+    type="button"
+    title={title}
+    aria-label={title}
+    onClick={(e) => { e.stopPropagation(); onClick(); }}
+    className={`p-1.5 rounded-full hover:scale-110 transition ${className}`}
+  >
+    {children}
+  </button>
+);
+
+const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
+  const {
+    person, onView, onEdit, onDelete, onAddChild, onSetRoot, onToggleCollapse,
+    showAvatar, isLinkingActive, isSelectedForLinking, isHighlighted, isFocused,
+    lunarDeathLabel, childCount, isCollapsed, role,
   } = data;
-    
-  const handleAddChildClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    
-    let defaultFatherId: string | undefined;
-    let defaultMotherId: string | undefined;
+  // The name in large type; its "(…)" note and the family position below it in a smaller serif italic.
+  const displayName = splitNameNote(person.name).main;
+  const annotation = nameAnnotation(person, role);
 
-    if (person.gender === Gender.Male) {
-        defaultFatherId = person.id;
-        if (person.spouseIds?.length === 1) {
-            defaultMotherId = person.spouseIds[0];
-        }
-    } else if (person.gender === Gender.Female) {
-        defaultMotherId = person.id;
-        if (person.spouseIds?.length === 1) {
-            defaultFatherId = person.spouseIds[0];
-        }
-    }
-    onAddChild(defaultFatherId, defaultMotherId);
-  }
-
-  const isDeceased = !!person.deathDate;
-  const age = calculateAge(person.birthDate, person.deathDate);
-  const AGE_LONGEVITY_THRESHOLD = 60;
-
-  const borderClass = isSelectedForLinking 
-    ? 'border-4 border-purple-500 ring-2 ring-purple-300'
-    : isLinkingActive 
-    ? 'hover:border-purple-400 border-2 border-dashed border-gray-300'
-    : 'border-2 border-gray-200';
-
-  const containerBgClass = isDeceased ? 'bg-gray-50' : 'bg-white';
-  const avatarFilterClass = isDeceased ? 'grayscale' : '';
-  const nameColorClass = isDeceased ? 'text-gray-600' : 'text-gray-800';
-
-  const getGenderIcon = () => {
-    const iconProps = { className: "w-3 h-3 shrink-0" };
-    if (person.gender === Gender.Male) {
-        return <span className="inline-flex" title="Nam"><MaleIcon className={`${iconProps.className} text-blue-500`} /></span>;
-    }
-    if (person.gender === Gender.Female) {
-        return <span className="inline-flex" title="Nữ"><FemaleIcon className={`${iconProps.className} text-pink-500`} /></span>;
-    }
-    return null;
+  const addChild = () => {
+    const single = person.spouseIds?.length === 1 ? person.spouseIds[0] : undefined;
+    if (person.gender === Gender.Female) onAddChild(single, person.id);
+    else onAddChild(person.id, single);
   };
 
+  const deceased = !!person.deathDate;
+  const lifespan = describeLifespan(person);
+  const years = lifeYears(person);
+  const accent = deceased
+    ? 'bg-slate-400'
+    : person.gender === Gender.Male ? 'bg-blue-500' : person.gender === Gender.Female ? 'bg-pink-500' : 'bg-gray-400';
+  const ring = isSelectedForLinking || isHighlighted
+    ? 'ring-4 ring-purple-400 border-purple-400'
+    : isFocused
+      ? 'ring-8 ring-amber-300 border-amber-400 scale-105'
+      : isLinkingActive
+        ? 'border-dashed border-purple-300 hover:border-purple-500'
+        : 'border-gray-200 hover:border-blue-300';
+
   return (
-    <>
-      <Handle id="top" type="target" position={Position.Top} isConnectable={false} className="bg-gray-400!" />
+    <div className="relative group">
+      <Handle id="top" type="target" position={Position.Top} isConnectable={false} className="opacity-0!" />
       {/* Side handles anchor the marriage line between spouses placed next to each other. */}
       <Handle id="left" type="target" position={Position.Left} isConnectable={false} className="opacity-0!" />
       <Handle id="right" type="source" position={Position.Right} isConnectable={false} className="opacity-0!" />
-      <div 
-          className={`${containerBgClass} p-2 rounded-lg shadow-md text-center w-36 m-1 flex flex-col items-center relative group transition-all duration-200 transform ${!isLinkingActive ? 'hover:scale-105' : ''} cursor-pointer overflow-hidden`}
-          onClick={() => onView(person)}
-      >
-        {isDeceased && (
-          <div className="absolute top-0 left-0 w-6 h-6" title="Đã mất">
-            <CornerRibbonIcon className="text-gray-700 opacity-75" />
-          </div>
-        )}
-        {showAvatar && (
-          person.photoUrl ? (
-              <img src={person.photoUrl} alt={person.name} className={`w-16 h-16 rounded-full object-cover mx-auto ${borderClass} ${avatarFilterClass} transition-all duration-200`} />
-          ) : (
-              <div className={`w-16 h-16 rounded-full bg-gray-200 flex items-center justify-center mx-auto ${borderClass} ${avatarFilterClass} transition-all duration-200`}>
-              <UserIcon className="w-8 h-8 text-gray-500" />
-              </div>
-          )
-        )}
-        <div className={`flex items-center justify-center gap-1 ${showAvatar ? 'mt-2' : ''}`}>
-          <p className={`font-semibold text-sm ${nameColorClass}`}>{person.name}</p>
-          {getGenderIcon()}
-        </div>
 
-        {person.branch && (
-          <p className="text-[11px] font-semibold text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full mt-1 mb-1">{person.branch}</p>
-        )}
-        <div className="text-[10px] leading-tight text-gray-500">
-          <p>{person.birthDate} {person.deathDate ? `- ${person.deathDate}` : ''}</p>
-          {age !== null && (
-              <p className="font-semibold">
-                  {(() => {
-                      if (!isDeceased) return age > MAX_PLAUSIBLE_AGE ? '(Chưa rõ ngày mất)' : `(${age} tuổi)`;
-                      if (age < 1 && person.birthDate && person.deathDate) {
-                          const ageInMonths = calculateAgeInMonths(person.birthDate, person.deathDate);
-                          return ageInMonths > 0 ? `(Hưởng dương ${ageInMonths} tháng)` : `(Hưởng dương)`;
-                      }
-                      return age >= AGE_LONGEVITY_THRESHOLD ? `(Thọ ${age} tuổi)` : `(Hưởng dương ${age} tuổi)`;
-                  })()}
-              </p>
-          )}
+      {/* Quick actions: float above the card on hover (the profile has the same actions for touch screens). */}
+      {!isLinkingActive && (
+        <div className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 bg-white rounded-full shadow-md border px-1.5 py-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity z-10">
+          <ActionButton title="Thêm con" onClick={addChild} className="text-green-600 hover:bg-green-50"><PlusIcon className="w-4 h-4" /></ActionButton>
+          <ActionButton title="Xem nhánh của người này" onClick={() => onSetRoot(person.id)} className="text-cyan-600 hover:bg-cyan-50"><SubtreeIcon className="w-4 h-4" /></ActionButton>
+          <ActionButton title="Chỉnh sửa" onClick={() => onEdit(person)} className="text-blue-600 hover:bg-blue-50"><PencilIcon className="w-4 h-4" /></ActionButton>
+          <ActionButton title="Xóa" onClick={() => onDelete(person.id)} className="text-red-600 hover:bg-red-50"><TrashIcon className="w-4 h-4" /></ActionButton>
         </div>
-        
-        {!isLinkingActive && (
-          <div className="absolute top-1 right-1 flex flex-col space-y-1 opacity-0 group-hover:opacity-100 transition-opacity">
-              <button onClick={handleAddChildClick} className="p-1 bg-green-100 text-green-600 rounded-full hover:bg-green-200" title="Thêm con">
-                  <PlusIcon className="w-3.5 h-3.5" />
-              </button>
-               <button onClick={(e) => { e.stopPropagation(); onSetRoot(person.id); }} className="p-1 bg-cyan-100 text-cyan-600 rounded-full hover:bg-cyan-200" title="Xem cây con">
-                  <SubtreeIcon className="w-3.5 h-3.5" />
-              </button>
-              <button onClick={(e) => { e.stopPropagation(); onEdit(person); }} className="p-1 bg-blue-100 text-blue-600 rounded-full hover:bg-blue-200" title="Chỉnh sửa">
-                  <PencilIcon className="w-3.5 h-3.5" />
-              </button>
-              <button onClick={(e) => { e.stopPropagation(); onDelete(person.id); }} className="p-1 bg-red-100 text-red-600 rounded-full hover:bg-red-200" title="Xóa">
-                  <TrashIcon className="w-3.5 h-3.5" />
-              </button>
+      )}
+
+      <div
+        onClick={() => onView(person)}
+        className={`w-[176px] rounded-xl border-2 ${ring} ${deceased ? 'bg-stone-50' : 'bg-white'} shadow-sm hover:shadow-lg transition cursor-pointer overflow-hidden`}
+        title={`${person.name} — bấm để xem hồ sơ`}
+      >
+        <div className={`h-1.5 ${accent}`} />
+        <div className="px-3 pt-2.5 pb-3 flex flex-col items-center text-center">
+          {showAvatar && (
+            <div className="relative">
+              <PersonAvatar person={person} size="lg" className="w-14! h-14! text-lg!" />
+              {deceased && (
+                <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-slate-700 text-white text-[9px] font-semibold leading-4 whitespace-nowrap">
+                  Đã mất
+                </span>
+              )}
+            </div>
+          )}
+          <p className={`mt-2 text-[15px] font-bold leading-tight line-clamp-2 tracking-tight ${deceased ? 'text-gray-700' : 'text-gray-900'}`}>
+            {displayName}
+            {person.gender === Gender.Male && <MaleIcon className="inline w-3 h-3 ml-1 text-blue-500 align-baseline" />}
+            {person.gender === Gender.Female && <FemaleIcon className="inline w-3 h-3 ml-1 text-pink-500 align-baseline" />}
+          </p>
+          {annotation && <p className="mt-0.5 font-serif italic text-[11px] leading-snug text-gray-500 line-clamp-2">{annotation}</p>}
+          {years && <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">{years}</p>}
+          <div className="flex flex-wrap justify-center gap-1 mt-1.5">
+            {person.branch && <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-semibold">{person.branch}</span>}
+            {lifespan && <span className="px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[10px]">{lifespan}</span>}
+            {lunarDeathLabel && <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[10px]">Giỗ {lunarDeathLabel} ÂL</span>}
           </div>
-        )}
+        </div>
       </div>
-      <Handle id="bottom" type="source" position={Position.Bottom} isConnectable={false} className="bg-gray-400!" />
-    </>
+
+      {/* Collapse / expand this person's descendants. */}
+      {!!childCount && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggleCollapse(person.id); }}
+          className={`absolute -bottom-3 left-1/2 -translate-x-1/2 px-2 h-6 rounded-full border text-[11px] font-semibold shadow-sm transition z-10 ${isCollapsed ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-gray-300 text-gray-600 hover:border-blue-400 hover:text-blue-700'}`}
+          title={isCollapsed ? `Hiện ${childCount} người con và con cháu` : 'Thu gọn nhánh con cháu'}
+        >
+          {isCollapsed ? `＋ ${childCount} con` : '−'}
+        </button>
+      )}
+      <Handle id="bottom" type="source" position={Position.Bottom} isConnectable={false} className="opacity-0!" />
+    </div>
   );
 });
 

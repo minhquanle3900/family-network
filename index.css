@@ -1,5 +1,11 @@
 @import 'tailwindcss';
 
+/* Serif for vai vế / notes: Georgia (Tailwind's default) lacks some Vietnamese letters (ắ, ế),
+   which then render with detached accents; these faces cover Vietnamese fully. */
+@theme {
+  --font-serif: 'Noto Serif', 'Times New Roman', 'Liberation Serif', serif;
+}
+
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still
@@ -33,8 +39,44 @@ body {
   background-color: #f0f2f5;
 }
 
-/* Dotted backdrop behind the family tree canvas */
-.bg-dots-pattern {
-  background-image: radial-gradient(#d1d5db 1px, transparent 1px);
-  background-size: 16px 16px;
+
+/* Permanent name labels of cemeteries on the map */
+.leaflet-tooltip.cemetery-label {
+  font-weight: 600;
+  color: #92400e;
+  border-color: #f59e0b;
+  padding: 2px 6px;
 }
+
+/* App-drawn labels (Hoàng Sa, Trường Sa, Biển Đông) have no box of their own */
+.vn-sovereignty-label {
+  background: none;
+  border: none;
+}
+
+/* Names of the deceased next to their graves on the map */
+.leaflet-tooltip.grave-label {
+  font-weight: 600;
+  font-size: 11px;
+  color: #1e293b;
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #94a3b8;
+  padding: 1px 5px;
+}
+.leaflet-tooltip.grave-label .grave-label-year {
+  font-weight: 400;
+  color: #64748b;
+}
+
+/* Popup entrance: fade the backdrop, slide the panel up (bottom sheet on phones). */
+@keyframes modal-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modal-panel-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.modal-backdrop-in { animation: modal-backdrop-in 0.15s ease-out; }
+.modal-panel-in { animation: modal-panel-in 0.2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop-in, .modal-panel-in { animation: none; }
+}
+
+/* Horizontally scrolling tab/chip rows: keep them swipeable without a visible scrollbar. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

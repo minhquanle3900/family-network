@@ -1,11 +1,13 @@
-import React from 'react';
-import { Person, Gender } from '../types';
-import UserIcon from './icons/UserIcon';
+import React, { useMemo, useState } from 'react';
+import { Gender, Person } from '../types';
+import PersonAvatar from './PersonAvatar';
 import PencilIcon from './icons/PencilIcon';
 import TrashIcon from './icons/TrashIcon';
-import { calculateAge, calculateAgeInMonths, MAX_PLAUSIBLE_AGE } from '../utils/calculateAge';
-import MaleIcon from './icons/MaleIcon';
-import FemaleIcon from './icons/FemaleIcon';
+import { describeLifespan } from '../utils/calculateAge';
+import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { nameAnnotation, splitNameNote } from '../utils/familyRoles';
+import { formatPhone, telUrl } from '../utils/contact';
+import { downloadFile } from '../utils/backup';
 
 interface ListViewProps {
   peopleList: Person[];
@@ -13,135 +15,287 @@ interface ListViewProps {
   onView: (person: Person) => void;
   onEdit: (person: Person) => void;
   onDelete: (id: string) => void;
+  /** Position in the family (vai vế) of each person. */
+  roles: Record<string, string>;
+  /** Generation of each person from the founder (1 = founder). */
+  generations: Map<string, number>;
 }
 
-const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEdit, onDelete }) => {
-  if (peopleList.length === 0) {
+type Status = 'all' | 'living' | 'deceased';
+type SortKey = 'generation' | 'name' | 'birth' | 'branch';
+type GroupBy = 'none' | 'generation' | 'branch';
+type Layout = 'table' | 'cards';
+
+const fold = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+const years = (p: Person) => [p.birthDate?.slice(0, 4) ?? '?', p.deathDate?.slice(0, 4) ?? ''].join(' – ').replace(/ – $/, '');
+const shortName = (p: Person) => splitNameNote(p.name).main;
+
+const SORTS: Record<SortKey, string> = { generation: 'Theo đời', name: 'Theo tên', birth: 'Theo năm sinh', branch: 'Theo chi' };
+
+/** Name used for alphabetical order: Vietnamese names sort by the given name (last word). */
+const givenName = (p: Person) => fold(shortName(p).split(/\s+/).pop());
+
+const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEdit, onDelete, roles, generations }) => {
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<Status>('all');
+  const [branch, setBranch] = useState('');
+  const [gender, setGender] = useState<Gender | ''>('');
+  const [sortKey, setSortKey] = useState<SortKey>('generation');
+  const [groupBy, setGroupBy] = useState<GroupBy>('generation');
+  const [layout, setLayout] = useState<Layout>(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 'cards' : 'table'));
+
+  const branches = useMemo(() => [...new Set(peopleList.map((p) => p.branch).filter(Boolean) as string[])].sort(), [peopleList]);
+  const gen = (p: Person) => generations.get(p.id) ?? 99;
+
+  const filtered = useMemo(() => {
+    const q = fold(query.trim());
+    return peopleList.filter((p) =>
+      (!q || fold(p.name).includes(q) || fold(roles[p.id]).includes(q) || fold(p.bio).includes(q))
+      && (status === 'all' || (status === 'living' ? !p.deathDate : !!p.deathDate))
+      && (!branch || p.branch === branch)
+      && (!gender || p.gender === gender));
+  }, [peopleList, query, status, branch, gender, roles]);
+
+  const sorted = useMemo(() => {
+    const byBirth = (a: Person, b: Person) => (a.birthDate ?? '9999').localeCompare(b.birthDate ?? '9999');
+    const compare: Record<SortKey, (a: Person, b: Person) => number> = {
+      generation: (a, b) => gen(a) - gen(b) || byBirth(a, b),
+      name: (a, b) => givenName(a).localeCompare(givenName(b), 'vi') || fold(a.name).localeCompare(fold(b.name), 'vi'),
+      birth: byBirth,
+      branch: (a, b) => (a.branch ?? '~').localeCompare(b.branch ?? '~') || gen(a) - gen(b) || byBirth(a, b),
+    };
+    return [...filtered].sort(compare[sortKey]);
+    // gen reads `generations`, already a dependency.
+  }, [filtered, sortKey, generations]);
+
+  const groups = useMemo(() => {
+    if (groupBy === 'none') return [{ key: 'all', title: '', people: sorted }];
+    const map = new Map<string, Person[]>();
+    sorted.forEach((p) => {
+      const key = groupBy === 'generation' ? String(gen(p)) : p.branch ?? '';
+      map.set(key, [...(map.get(key) ?? []), p]);
+    });
+    const keys = [...map.keys()].sort((a, b) => (groupBy === 'generation' ? Number(a) - Number(b) : (a || '~').localeCompare(b || '~')));
+    return keys.map((key) => ({
+      key,
+      title: groupBy === 'generation' ? (key === '99' ? 'Chưa xác định đời' : `Đời thứ ${key}`) : key || 'Chưa có chi',
+      people: map.get(key)!,
+    }));
+  }, [sorted, groupBy, generations]);
+
+  const livingCount = filtered.filter((p) => !p.deathDate).length;
+  const hasFilters = query || status !== 'all' || branch || gender;
+  const resetFilters = () => { setQuery(''); setStatus('all'); setBranch(''); setGender(''); };
+
+  /** Spreadsheet of the rows on screen (opens in Excel / Google Sheets; UTF-8 BOM keeps Vietnamese intact). */
+  const exportCsv = () => {
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['Họ tên', 'Vai vế', 'Giới tính', 'Đời', 'Chi', 'Ngày sinh', 'Ngày mất', 'Giỗ (âm lịch)', 'Cha', 'Mẹ', 'Vợ/Chồng', 'Điện thoại', 'Địa chỉ'];
+    const rows = sorted.map((p) => {
+      const lunar = isoToLunar(p.deathDate);
+      const home = p.homes?.find((h) => h.primary) ?? p.homes?.[0];
+      return [
+        p.name, roles[p.id], p.gender, generations.get(p.id), p.branch, p.birthDate, p.deathDate, lunar && formatLunarDate(lunar, false),
+        getPerson(p.fatherId)?.name, getPerson(p.motherId)?.name,
+        (p.spouseIds ?? []).map((id) => getPerson(id)?.name).filter(Boolean).join('; '),
+        (p.contact?.phones ?? []).map((ph) => ph.number).join('; '), home?.address,
+      ].map(cell).join(',');
+    });
+    downloadFile(`﻿${[header.map(cell).join(','), ...rows].join('\r\n')}`, `danh_sach_gia_pha_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8');
+  };
+
+  const segmented = <T extends string>(value: T, set: (v: T) => void, options: [T, string][], label: string) => (
+    <div className="flex gap-0.5 bg-gray-100 rounded-lg p-0.5" role="group" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={v} onClick={() => set(v)} aria-pressed={value === v} className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap ${value === v ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-800'}`}>{text}</button>
+      ))}
+    </div>
+  );
+
+  const RowActions: React.FC<{ p: Person }> = ({ p }) => (
+    <div className="flex items-center justify-end gap-1">
+      <button onClick={(e) => { e.stopPropagation(); onEdit(p); }} className="p-2 rounded-lg text-gray-500 hover:text-blue-700 hover:bg-blue-50" title="Chỉnh sửa" aria-label={`Sửa ${p.name}`}><PencilIcon className="w-4 h-4" /></button>
+      <button onClick={(e) => { e.stopPropagation(); onDelete(p.id); }} className="p-2 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50" title="Xóa" aria-label={`Xóa ${p.name}`}><TrashIcon className="w-4 h-4" /></button>
+    </div>
+  );
+
+  const ParentLinks: React.FC<{ p: Person }> = ({ p }) => {
+    const parents = [getPerson(p.fatherId), getPerson(p.motherId)].filter((x): x is Person => !!x);
+    const adoptive = [getPerson(p.adoptiveFatherId), getPerson(p.adoptiveMotherId)].filter((x): x is Person => !!x);
+    if (parents.length + adoptive.length === 0) return <span className="text-gray-300">—</span>;
     return (
-      <div className="text-center bg-white p-12 rounded-lg shadow-md">
-        <h2 className="text-2xl font-semibold mb-4">Chưa có thành viên nào</h2>
-        <p className="text-gray-600">Bắt đầu bằng cách nhấn vào nút "Thêm Thành Viên".</p>
-      </div>
+      <span>
+        {parents.map((x, i) => (
+          <React.Fragment key={x.id}>{i > 0 && ' & '}<button onClick={(e) => { e.stopPropagation(); onView(x); }} className="hover:text-blue-700 hover:underline">{shortName(x)}</button></React.Fragment>
+        ))}
+        {adoptive.length > 0 && <span className="block text-xs text-emerald-700">nuôi: {adoptive.map(shortName).join(' & ')}</span>}
+      </span>
     );
-  }
-  
-  const AGE_LONGEVITY_THRESHOLD = 60;
+  };
 
   return (
-    <div className="bg-white rounded-lg shadow-md overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200">
-          <thead className="bg-gray-50">
-            <tr>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tên</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Chi/Phái</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ngày sinh</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tuổi</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Cha/Mẹ</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Vợ/Chồng</th>
-              <th scope="col" className="relative px-6 py-3">
-                <span className="sr-only">Hành động</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
-            {peopleList.map((person) => {
-              const father = getPerson(person.fatherId);
-              const mother = getPerson(person.motherId);
-              const adoptiveFather = getPerson(person.adoptiveFatherId);
-              const adoptiveMother = getPerson(person.adoptiveMotherId);
-              const spouses = person.spouseIds?.map(id => getPerson(id)).filter((p): p is Person => !!p) ?? [];
-              const isDeceased = !!person.deathDate;
-              const age = calculateAge(person.birthDate, person.deathDate);
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="bg-white rounded-xl border shadow-xs p-3 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm theo tên, vai vế, tiểu sử…"
+            className="flex-1 min-w-[12rem] border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:border-blue-500 focus:ring-3 focus:ring-blue-300/40"
+            aria-label="Tìm trong danh sách"
+          />
+          {segmented<Layout>(layout, setLayout, [['table', 'Bảng'], ['cards', 'Thẻ']], 'Kiểu hiển thị')}
+          <button onClick={exportCsv} disabled={sorted.length === 0} className="px-3 py-2 rounded-lg border text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50" title="Tải danh sách đang lọc để mở bằng Excel / Google Sheets">
+            Xuất Excel (CSV)
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {segmented<Status>(status, setStatus, [['all', 'Tất cả'], ['living', 'Còn sống'], ['deceased', 'Đã mất']], 'Tình trạng')}
+          {segmented<Gender | ''>(gender, setGender, [['', 'Nam & nữ'], [Gender.Male, 'Nam'], [Gender.Female, 'Nữ']], 'Giới tính')}
+          {branches.length > 0 && (
+            <select value={branch} onChange={(e) => setBranch(e.target.value)} className="border border-gray-300 rounded-lg px-2 py-1 text-xs font-semibold text-gray-700" aria-label="Lọc theo chi">
+              <option value="">Mọi chi</option>
+              {branches.map((b) => <option key={b}>{b}</option>)}
+            </select>
+          )}
+          <span className="hidden md:block w-px h-5 bg-gray-200" />
+          <label className="flex items-center gap-1 text-xs text-gray-500">
+            Sắp xếp
+            <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="border border-gray-300 rounded-lg px-2 py-1 text-xs font-semibold text-gray-700">
+              {(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1 text-xs text-gray-500">
+            Nhóm
+            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)} className="border border-gray-300 rounded-lg px-2 py-1 text-xs font-semibold text-gray-700">
+              <option value="generation">Theo đời</option>
+              <option value="branch">Theo chi</option>
+              <option value="none">Không nhóm</option>
+            </select>
+          </label>
+          <p className="md:ml-auto text-xs text-gray-500">
+            <b className="text-gray-800">{filtered.length}</b>/{peopleList.length} người · {livingCount} còn sống · {filtered.length - livingCount} đã mất
+            {hasFilters && <button onClick={resetFilters} className="ml-2 font-semibold text-blue-600 hover:underline">Bỏ lọc</button>}
+          </p>
+        </div>
+      </div>
 
-              return (
-                <tr key={person.id} onClick={() => onView(person)} className={`hover:bg-gray-100 cursor-pointer transition-colors ${isDeceased ? 'bg-gray-50' : ''}`}>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center">
-                      <div className="shrink-0 h-10 w-10">
-                        {person.photoUrl ? (
-                          <img className={`h-10 w-10 rounded-full object-cover ${isDeceased ? 'grayscale' : ''}`} src={person.photoUrl} alt={person.name} />
-                        ) : (
-                          <div className={`h-10 w-10 rounded-full bg-gray-200 flex items-center justify-center ${isDeceased ? 'grayscale' : ''}`}>
-                            <UserIcon className="h-6 w-6 text-gray-500" />
+      {sorted.length === 0 ? (
+        <div className="bg-white rounded-xl border p-12 text-center text-gray-500">
+          {peopleList.length === 0 ? 'Chưa có thành viên nào. Bấm "Thêm thành viên" để bắt đầu.' : 'Không có ai khớp bộ lọc.'}
+          {hasFilters && <div><button onClick={resetFilters} className="mt-3 font-semibold text-blue-600 hover:underline">Bỏ lọc</button></div>}
+        </div>
+      ) : layout === 'table' ? (
+        <div className="bg-white rounded-xl border shadow-xs overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead className="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="px-4 py-2.5">Thành viên</th>
+                <th className="px-3 py-2.5">Đời · Chi</th>
+                <th className="px-3 py-2.5">Năm sinh – mất</th>
+                <th className="px-3 py-2.5">Cha mẹ</th>
+                <th className="px-3 py-2.5">Vợ / chồng</th>
+                <th className="px-3 py-2.5">Liên hệ</th>
+                <th className="px-3 py-2.5"><span className="sr-only">Thao tác</span></th>
+              </tr>
+            </thead>
+            {groups.map((group) => (
+              <tbody key={group.key} className="divide-y divide-gray-100">
+                {group.title && (
+                  <tr className="bg-amber-50/70">
+                    <th colSpan={7} className="px-4 py-1.5 text-left text-xs font-bold text-amber-900">
+                      {group.title} <span className="font-normal text-amber-700">· {group.people.length} người</span>
+                    </th>
+                  </tr>
+                )}
+                {group.people.map((p) => {
+                  const deceased = !!p.deathDate;
+                  const lunar = isoToLunar(p.deathDate);
+                  const spouses = (p.spouseIds ?? []).map((id) => getPerson(id)).filter((x): x is Person => !!x);
+                  const phone = p.contact?.phones?.[0]?.number ?? p.homes?.find((h) => h.phone)?.phone;
+                  return (
+                    <tr key={p.id} onClick={() => onView(p)} className={`cursor-pointer hover:bg-blue-50/50 ${deceased ? 'bg-stone-50/60' : ''}`}>
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-3 min-w-[14rem]">
+                          <PersonAvatar person={p} size="md" />
+                          <div className="min-w-0">
+                            <p className={`font-semibold ${deceased ? 'text-gray-600' : 'text-gray-900'}`}>
+                              {shortName(p)}
+                              <span className={`ml-1 text-xs ${p.gender === Gender.Female ? 'text-pink-500' : p.gender === Gender.Male ? 'text-blue-500' : 'text-gray-400'}`}>{p.gender === Gender.Female ? '♀' : p.gender === Gender.Male ? '♂' : ''}</span>
+                            </p>
+                            {nameAnnotation(p, roles[p.id]) && <p className="font-serif italic text-xs text-gray-500 truncate max-w-[16rem]">{nameAnnotation(p, roles[p.id])}</p>}
                           </div>
-                        )}
-                      </div>
-                      <div className="ml-4">
-                        <div className={`text-sm font-medium ${isDeceased ? 'text-gray-700' : 'text-gray-900'} flex items-center gap-1.5`}>
-                          {person.name}
-                          <span className="inline-flex" title="Nam">{person.gender === Gender.Male && <MaleIcon className="w-3.5 h-3.5 text-blue-500" />}</span>
-                          <span className="inline-flex" title="Nữ">{person.gender === Gender.Female && <FemaleIcon className="w-3.5 h-3.5 text-pink-500" />}</span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        {generations.get(p.id) && <span className="text-gray-700">Đời {generations.get(p.id)}</span>}
+                        {p.branch && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">{p.branch}</span>}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="tabular-nums text-gray-800">{years(p)}</span>
+                        <span className="block text-xs text-gray-500">
+                          {describeLifespan(p)}{lunar && <span className="text-amber-700"> · giỗ {formatLunarDate(lunar, false)} ÂL</span>}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-gray-700"><ParentLinks p={p} /></td>
+                      <td className="px-3 py-2.5 text-gray-700">
+                        {spouses.length > 0 ? spouses.map((s, i) => (
+                          <React.Fragment key={s.id}>{i > 0 && ', '}<button onClick={(e) => { e.stopPropagation(); onView(s); }} className="hover:text-blue-700 hover:underline">{shortName(s)}</button></React.Fragment>
+                        )) : <span className="text-gray-300">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        {phone && !deceased ? (
+                          <a href={telUrl(phone)} onClick={(e) => e.stopPropagation()} className="text-emerald-700 font-medium hover:underline tabular-nums">{formatPhone(phone)}</a>
+                        ) : <span className="text-gray-300">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5"><RowActions p={p} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            ))}
+          </table>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {groups.map((group) => (
+            <section key={group.key}>
+              {group.title && (
+                <h3 className="sticky top-14 md:top-16 z-10 -mx-1 px-1 py-1.5 bg-gray-100/95 backdrop-blur text-sm font-bold text-gray-700">
+                  {group.title} <span className="font-normal text-gray-400">· {group.people.length} người</span>
+                </h3>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 mt-2">
+                {group.people.map((p) => {
+                  const deceased = !!p.deathDate;
+                  const lunar = isoToLunar(p.deathDate);
+                  return (
+                    <div key={p.id} onClick={() => onView(p)} className={`group relative rounded-xl border bg-white hover:border-blue-300 hover:shadow-md transition cursor-pointer overflow-hidden ${deceased ? 'bg-stone-50' : ''}`}>
+                      <div className={`h-1 ${deceased ? 'bg-slate-400' : p.gender === Gender.Female ? 'bg-pink-500' : p.gender === Gender.Male ? 'bg-blue-500' : 'bg-gray-400'}`} />
+                      <div className="p-3 flex gap-3">
+                        <PersonAvatar person={p} size="lg" className="w-14! h-14!" />
+                        <div className="min-w-0 flex-1">
+                          <p className={`font-bold leading-tight ${deceased ? 'text-gray-600' : 'text-gray-900'}`}>{shortName(p)}</p>
+                          {nameAnnotation(p, roles[p.id]) && <p className="font-serif italic text-xs text-gray-500 line-clamp-1">{nameAnnotation(p, roles[p.id])}</p>}
+                          <p className="text-xs text-gray-600 mt-1 tabular-nums">{years(p)} · {describeLifespan(p)}</p>
+                          <div className="flex flex-wrap gap-1 mt-1.5">
+                            {generations.get(p.id) && <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[10px] font-semibold">Đời {generations.get(p.id)}</span>}
+                            {p.branch && <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-semibold">{p.branch}</span>}
+                            {lunar && <span className="px-1.5 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[10px]">Giỗ {formatLunarDate(lunar, false)} ÂL</span>}
+                          </div>
                         </div>
                       </div>
+                      <div className="absolute top-2 right-1 opacity-0 group-hover:opacity-100 transition bg-white/90 rounded-lg"><RowActions p={p} /></div>
                     </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    {person.branch ? (
-                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-indigo-100 text-indigo-800">
-                            {person.branch}
-                        </span>
-                    ) : (
-                        <span className="text-sm text-gray-500">N/A</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm text-gray-900">{person.birthDate || 'N/A'}</div>
-                    {person.deathDate && <div className="text-sm text-gray-500">Mất: {person.deathDate}</div>}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    {age !== null ? (
-                      <span className={`text-sm font-semibold ${isDeceased ? 'text-gray-600' : 'text-green-700'}`}>
-                        {(() => {
-                            if (!isDeceased) {
-                                return age > MAX_PLAUSIBLE_AGE ? 'Chưa rõ ngày mất' : `${age} tuổi`;
-                            }
-
-                            // Deceased
-                            if (age < 1 && person.birthDate && person.deathDate) {
-                                const ageInMonths = calculateAgeInMonths(person.birthDate, person.deathDate);
-                                if (ageInMonths > 0) {
-                                    return `Hưởng dương ${ageInMonths} tháng`;
-                                }
-                                return `Hưởng dương`;
-                            }
-                            
-                            if (age >= AGE_LONGEVITY_THRESHOLD) {
-                                return `Thọ ${age} tuổi`;
-                            }
-
-                            return `Hưởng dương ${age} tuổi`;
-                        })()}
-                      </span>
-                    ) : (
-                      <span className="text-sm text-gray-500">N/A</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {father && <div>Cha: {father.name} (ruột)</div>}
-                    {mother && <div>Mẹ: {mother.name} (ruột)</div>}
-                    {adoptiveFather && <div>Cha: {adoptiveFather.name} (nuôi)</div>}
-                    {adoptiveMother && <div>Mẹ: {adoptiveMother.name} (nuôi)</div>}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {spouses.length > 0 ? spouses.map(s => s.name).join(', ') : 'Chưa có'}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                    <div className="flex items-center justify-end space-x-2">
-                       <button onClick={(e) => { e.stopPropagation(); onEdit(person); }} className="p-2 text-blue-600 hover:text-blue-900 hover:bg-blue-100 rounded-full transition-colors" title="Chỉnh sửa">
-                          <PencilIcon className="w-5 h-5" />
-                       </button>
-                       <button onClick={(e) => { e.stopPropagation(); onDelete(person.id); }} className="p-2 text-red-600 hover:text-red-900 hover:bg-red-100 rounded-full transition-colors" title="Xóa">
-                           <TrashIcon className="w-5 h-5" />
-                       </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

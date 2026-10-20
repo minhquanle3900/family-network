@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, {
   ReactFlowProvider,
   useNodesState,
   useEdgesState,
   useReactFlow,
   Controls,
+  ControlButton,
   MiniMap,
   Background,
+  BackgroundVariant,
   Panel,
   Node,
   Edge,
@@ -15,8 +17,10 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 
 import { Person, People, Gender } from '../types';
-import { buildFamilyGraph, FamilyEdgeKind, NODE_WIDTH } from '../utils/layout';
-import FamilyNode from './FamilyNode';
+import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
+import { buildFamilyGraph, FamilyEdgeKind, NODE_HEIGHT, NODE_WIDTH } from '../utils/layout';
+import FamilyNode, { FamilyNodeData } from './FamilyNode';
+import PersonAvatar from './PersonAvatar';
 
 interface ReactFlowFamilyTreeProps {
   rootId: string;
@@ -30,28 +34,51 @@ interface ReactFlowFamilyTreeProps {
   displayOptions: {
     showSpouses: boolean;
     showAvatars: boolean;
+    showGenerations: boolean;
   };
   isLinkingActive: boolean;
   selectedLinkingId?: string;
   findRelationship: (p1: string, p2: string) => string;
+  /** Chain of people to highlight (from the relationship finder), in order. */
+  highlightPath?: string[];
+  /** Generation number of the tree's root in the whole family (1 for the founder). */
+  rootGeneration: number;
+  /** Position in the family (vai vế) of each person, see computeFamilyRoles. */
+  roles: Record<string, string>;
 }
+
+/** Lunar death date (ngày giỗ) shown on a deceased person's node. */
+const lunarDeathLabel = (person: Person) => {
+  const lunar = isoToLunar(person.deathDate);
+  return lunar ? formatLunarDate(lunar, false) : null;
+};
+
+/** "Đời N" marker drawn at the left of each generation row. */
+const GenerationLabel: React.FC<{ data: { label: string; count: number } }> = ({ data }) => (
+  <div className="flex flex-col items-end pointer-events-none select-none">
+    <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-sm font-bold shadow-sm border border-amber-200">{data.label}</span>
+    <span className="mt-1 text-[11px] text-gray-400">{data.count} người</span>
+  </div>
+);
 
 const nodeTypes = {
   familyNode: FamilyNode,
+  generationLabel: GenerationLabel,
 };
 // Dev-only note: React Flow still logs error002 ("new nodeTypes object") once on mount. It is
 // a false positive of React StrictMode running React Flow's internal useMemo twice; `nodeTypes`
 // is a module constant, and the warning fires before an `onError` prop could intercept it.
 
 const EDGE_STYLES: Record<FamilyEdgeKind, Partial<Edge>> = {
-  birth: { type: 'smoothstep', style: { stroke: '#888', strokeWidth: 2 } },
+  birth: { type: 'smoothstep', pathOptions: { borderRadius: 14 }, style: { stroke: '#94a3b8', strokeWidth: 2 } } as Partial<Edge>,
   adopted: {
     type: 'smoothstep',
+    pathOptions: { borderRadius: 14 },
     style: { stroke: '#10b981', strokeWidth: 2, strokeDasharray: '6,4' },
     label: 'con nuôi',
     labelStyle: { fontSize: 10, fill: '#047857' },
     labelBgStyle: { fill: '#ecfdf5' },
-  },
+  } as Partial<Edge>,
   spouse: {
     type: 'straight',
     style: { stroke: '#f43f5e', strokeWidth: 2, strokeDasharray: '5,5' },
@@ -59,13 +86,19 @@ const EDGE_STYLES: Record<FamilyEdgeKind, Partial<Edge>> = {
 };
 
 const LegendLine: React.FC<{ color: string; dashed?: boolean; label: string }> = ({ color, dashed, label }) => (
-  <div className="flex items-center gap-2">
-    <svg width="28" height="6" aria-hidden="true">
-      <line x1="0" y1="3" x2="28" y2="3" stroke={color} strokeWidth="2" strokeDasharray={dashed ? '5,4' : undefined} />
+  <span className="flex items-center gap-1.5">
+    <svg width="22" height="6" aria-hidden="true">
+      <line x1="0" y1="3" x2="22" y2="3" stroke={color} strokeWidth="2" strokeDasharray={dashed ? '5,4' : undefined} />
     </svg>
-    <span>{label}</span>
-  </div>
+    {label}
+  </span>
 );
+
+/** Below this zoom the cards' text is too small to read. */
+const MIN_READABLE_ZOOM = 0.6;
+const START_ZOOM = 0.8;
+
+const normalize = (s?: string) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
 
 const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   rootId,
@@ -80,16 +113,35 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
   isLinkingActive,
   selectedLinkingId,
   findRelationship,
+  highlightPath,
+  rootGeneration,
+  roles,
 }) => {
-  const { fitView } = useReactFlow();
+  const { fitView, setCenter, getZoom } = useReactFlow();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Layout depends only on the data, the root and whether spouses are shown.
+  // Collapsed branches belong to one view of the tree.
+  useEffect(() => { setCollapsed(new Set()); }, [rootId]);
+
+  const toggleCollapse = useCallback((id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+
+  // Layout depends only on the data, the root, spouses shown and collapsed branches.
   const graph = useMemo(
-    () => buildFamilyGraph(people, rootId, displayOptions.showSpouses),
-    [people, rootId, displayOptions.showSpouses]
+    () => buildFamilyGraph(people, rootId, displayOptions.showSpouses, collapsed),
+    [people, rootId, displayOptions.showSpouses, collapsed]
   );
 
-  const computedNodes = useMemo<Node[]>(
+  const personNodes = useMemo<Node<FamilyNodeData>[]>(
     () =>
       Object.entries(graph.positions).map(([id, position]) => ({
         id,
@@ -98,33 +150,76 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
         style: { width: NODE_WIDTH },
         data: {
           person: people[id],
-          getPerson,
           onView: onNodeClick,
           onEdit,
           onDelete,
           onAddChild,
           onSetRoot,
-          findRelationship,
+          onToggleCollapse: toggleCollapse,
           showAvatar: displayOptions.showAvatars,
           isLinkingActive,
           isSelectedForLinking: id === selectedLinkingId,
+          isHighlighted: !!highlightPath?.includes(id),
+          isFocused: id === focusedId,
+          lunarDeathLabel: lunarDeathLabel(people[id]),
+          childCount: graph.childCounts[id],
+          isCollapsed: collapsed.has(id),
+          role: roles[id],
         },
       })),
-    [graph, people, getPerson, onNodeClick, onEdit, onDelete, onAddChild, onSetRoot, findRelationship, displayOptions.showAvatars, isLinkingActive, selectedLinkingId]
+    [graph, people, roles, highlightPath, focusedId, collapsed, onNodeClick, onEdit, onDelete, onAddChild, onSetRoot, toggleCollapse, displayOptions.showAvatars, isLinkingActive, selectedLinkingId]
   );
+
+  // One "Đời N" label per generation row, left of the leftmost card in the tree.
+  const generationNodes = useMemo<Node[]>(() => {
+    if (!displayOptions.showGenerations || personNodes.length === 0) return [];
+    const minX = Math.min(...personNodes.map((n) => n.position.x));
+    const rows = new Map<number, { y: number; count: number }>();
+    Object.entries(graph.depth).forEach(([id, d]) => {
+      const pos = graph.positions[id];
+      if (!pos) return;
+      const row = rows.get(d) ?? { y: pos.y, count: 0 };
+      rows.set(d, { y: Math.min(row.y, pos.y), count: row.count + 1 });
+    });
+    return [...rows.entries()].map(([d, { y, count }]) => ({
+      id: `generation-${d}`,
+      type: 'generationLabel',
+      position: { x: minX - 150, y: y + NODE_HEIGHT / 2 - 30 },
+      data: { label: `Đời ${rootGeneration + d}`, count },
+      draggable: false,
+      selectable: false,
+      focusable: false,
+    }));
+  }, [displayOptions.showGenerations, personNodes, graph, rootGeneration]);
+
+  const computedNodes = useMemo(() => [...generationNodes, ...personNodes], [generationNodes, personNodes]);
+
+  // Edges joining consecutive people of the highlighted chain, in either direction.
+  const highlightedPairs = useMemo(() => {
+    const pairs = new Set<string>();
+    highlightPath?.forEach((id, i) => {
+      const next = highlightPath[i + 1];
+      if (next) { pairs.add(`${id}|${next}`); pairs.add(`${next}|${id}`); }
+    });
+    return pairs;
+  }, [highlightPath]);
 
   const computedEdges = useMemo<Edge[]>(
     () =>
-      graph.edges.map((edge) => ({
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        sourceHandle: edge.sourceHandle,
-        targetHandle: edge.targetHandle,
-        ...EDGE_STYLES[edge.kind],
-        ...(edge.kind === 'adopted' ? { markerEnd: { type: MarkerType.ArrowClosed, color: '#10b981' } } : {}),
-      })),
-    [graph]
+      graph.edges.map((edge) => {
+        const onPath = highlightedPairs.has(`${edge.source}|${edge.target}`);
+        return {
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+          sourceHandle: edge.sourceHandle,
+          targetHandle: edge.targetHandle,
+          ...EDGE_STYLES[edge.kind],
+          ...(edge.kind === 'adopted' ? { markerEnd: { type: MarkerType.ArrowClosed, color: '#10b981' } } : {}),
+          ...(onPath ? { animated: true, zIndex: 10, style: { ...EDGE_STYLES[edge.kind].style, stroke: '#9333ea', strokeWidth: 4 } } : {}),
+        };
+      }),
+    [graph, highlightedPairs]
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(computedNodes);
@@ -139,33 +234,138 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
     setEdges(computedEdges);
   }, [computedEdges, setEdges]);
 
-  // Re-frame the tree when switching to another branch/subtree or toggling spouses.
+  // Re-frame when switching branch or toggling spouses. A large tree would shrink to unreadable
+  // cards, so it opens at a readable zoom on the root instead ("Xem toàn cây" shows everything).
   useEffect(() => {
-    const timer = setTimeout(() => fitView({ padding: 0.15, duration: 300 }), 50);
+    const timer = setTimeout(() => {
+      fitView({ padding: 0.12 });
+      const root = graph.positions[rootId];
+      if (root && getZoom() < MIN_READABLE_ZOOM) {
+        setCenter(root.x + NODE_WIDTH / 2, root.y + NODE_HEIGHT * 1.6, { zoom: START_ZOOM, duration: 300 });
+      }
+    }, 50);
     return () => clearTimeout(timer);
+    // Only on a new view, not on every data edit.
   }, [rootId, displayOptions.showSpouses, fitView]);
 
+  // Tree search: people currently on the canvas whose name matches.
+  const results = useMemo(() => {
+    const q = normalize(query.trim());
+    if (!q) return [];
+    return Object.keys(graph.positions).map((id) => people[id]).filter((p) => normalize(p.name).includes(q)).slice(0, 8);
+  }, [query, graph.positions, people]);
+
+  const focusPerson = (person: Person) => {
+    const pos = graph.positions[person.id];
+    if (!pos) return;
+    setCenter(pos.x + NODE_WIDTH / 2, pos.y + NODE_HEIGHT / 2, { zoom: 1.1, duration: 600 });
+    setFocusedId(person.id);
+    setQuery('');
+  };
+  useEffect(() => {
+    if (!focusedId) return;
+    const timer = setTimeout(() => setFocusedId(null), 3500);
+    return () => clearTimeout(timer);
+  }, [focusedId]);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(document.fullscreenElement === wrapperRef.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else wrapperRef.current?.requestFullscreen?.();
+  };
+
+  const visibleCount = Object.keys(graph.positions).length;
+
   return (
-    <ReactFlow
-      nodes={nodes}
-      edges={edges}
-      onNodesChange={onNodesChange}
-      onEdgesChange={onEdgesChange}
-      nodeTypes={nodeTypes}
-      nodesConnectable={false}      fitView
-      fitViewOptions={{ padding: 0.15 }}
-      minZoom={0.1}
-      className="bg-white"
-    >
-      <Controls showInteractive={false} />
-      <MiniMap pannable zoomable nodeColor={(node) => (node.data.person?.gender === Gender.Male ? '#3b82f6' : node.data.person?.gender === Gender.Female ? '#ec4899' : '#9ca3af')} />
-      <Background gap={16} />
-      <Panel position="top-left" className="bg-white/90 rounded-md shadow-sm px-3 py-2 text-xs text-gray-600 space-y-1">
-        <LegendLine color="#888" label="Con ruột" />
-        <LegendLine color="#10b981" dashed label="Con nuôi" />
-        {displayOptions.showSpouses && <LegendLine color="#f43f5e" dashed label="Vợ chồng" />}
-      </Panel>
-    </ReactFlow>
+    <div ref={wrapperRef} className="w-full h-full bg-slate-50">
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        nodeTypes={nodeTypes}
+        nodesConnectable={false}
+        nodesDraggable={false}
+        fitView
+        fitViewOptions={{ padding: 0.12 }}
+        minZoom={0.1}
+        maxZoom={2}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} color="#cbd5e1" />
+        <Controls showInteractive={false} showFitView={false} position="bottom-right" className="shadow-md! rounded-lg! overflow-hidden">
+          <ControlButton onClick={toggleFullscreen} title={isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+              {isFullscreen
+                ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+                : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+            </svg>
+          </ControlButton>
+        </Controls>
+        <MiniMap
+          pannable
+          zoomable
+          position="bottom-left"
+          style={{ width: 150, height: 96 }}
+          className="rounded-lg! shadow-md! border border-gray-200 opacity-80 hover:opacity-100 max-md:hidden!"
+          maskColor="rgba(241,245,249,0.7)"
+          nodeColor={(node) => node.type !== 'familyNode' ? 'transparent' : node.data.person?.deathDate ? '#94a3b8' : node.data.person?.gender === Gender.Male ? '#3b82f6' : node.data.person?.gender === Gender.Female ? '#ec4899' : '#9ca3af'}
+        />
+
+        {/* Search on the canvas: centres and pulses the person found. */}
+        <Panel position="top-left" className="w-72">
+          <div className="relative">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) focusPerson(results[0]); }}
+              placeholder={`Tìm trên cây (${visibleCount} người)…`}
+              className="w-full rounded-lg border border-gray-300 bg-white/95 shadow-sm px-3 py-2 text-sm focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50"
+              aria-label="Tìm người trên cây"
+            />
+            {query && (
+              <ul className="absolute mt-1 w-full bg-white rounded-lg shadow-lg border max-h-72 overflow-auto">
+                {results.length === 0 && <li className="px-3 py-2 text-sm text-gray-500">Không có trên cây đang xem (thử "Toàn bộ" hoặc mở nhánh đang thu gọn).</li>}
+                {results.map((p) => (
+                  <li key={p.id}>
+                    <button onClick={() => focusPerson(p)} className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-blue-50">
+                      <PersonAvatar person={p} size="sm" />
+                      <span className="min-w-0">
+                        <span className="block font-medium truncate">{p.name}</span>
+                        <span className="block text-xs text-gray-500">{[p.birthDate?.slice(0, 4), p.deathDate?.slice(0, 4)].filter(Boolean).join(' – ')}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Panel>
+
+        <Panel position="top-right" className="flex gap-2">
+          {collapsed.size > 0 && (
+            <button onClick={() => setCollapsed(new Set())} className="px-3 py-2 rounded-lg bg-white shadow-sm border text-sm font-semibold text-gray-700 hover:bg-gray-50">
+              Mở tất cả nhánh ({collapsed.size})
+            </button>
+          )}
+          <button onClick={() => fitView({ padding: 0.12, duration: 400 })} className="px-3 py-2 rounded-lg bg-white shadow-sm border text-sm font-semibold text-gray-700 hover:bg-gray-50">
+            Xem toàn cây
+          </button>
+        </Panel>
+
+        <Panel position="bottom-center" className="flex flex-wrap gap-x-4 gap-y-1 items-center bg-white/90 rounded-full shadow-sm border px-4 py-1.5 text-xs text-gray-600">
+          <LegendLine color="#94a3b8" label="Con ruột" />
+          <LegendLine color="#10b981" dashed label="Con nuôi" />
+          {displayOptions.showSpouses && <LegendLine color="#f43f5e" dashed label="Vợ chồng" />}
+          <span className="hidden md:inline text-gray-400">· Bấm vào thẻ để xem hồ sơ · di chuột để thao tác nhanh</span>
+        </Panel>
+      </ReactFlow>
+    </div>
   );
 };
 

@@ -1,12 +1,16 @@
-import { People, Person, Gender } from '../types';
+import { People, Person, Gender, Places, Place, PlaceKind } from '../types';
+import { isValidLatLng } from './geo';
 
 export interface FamilyTreeData {
   people: People;
+  /** Cemeteries and places of worship (added in backup version 2). */
+  places: Places;
   rootId: string | null;
 }
 
 const BACKUP_FORMAT = 'gia-pha-backup';
-const BACKUP_VERSION = 1;
+/** v2 added `places` plus per-person `burial` / `worship`; v1 files still load. */
+const BACKUP_VERSION = 2;
 
 export const createBackup = (data: FamilyTreeData): string =>
   JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), data }, null, 2);
@@ -29,6 +33,31 @@ export const validatePeople = (people: unknown): string[] => {
     if (p.spouseIds !== undefined && !(Array.isArray(p.spouseIds) && p.spouseIds.every((s) => typeof s === 'string'))) {
       problems.push(`Thành viên "${key}": danh sách vợ/chồng không hợp lệ.`);
     }
+    if (p.burial !== undefined && (typeof p.burial !== 'object' || (p.burial.location !== undefined && !isValidLatLng(p.burial.location)))) {
+      problems.push(`Thành viên "${key}": thông tin mộ phần không hợp lệ.`);
+    }
+    if (p.worship !== undefined && typeof p.worship !== 'object') problems.push(`Thành viên "${key}": thông tin thờ tự không hợp lệ.`);
+    if (p.homes !== undefined && !(Array.isArray(p.homes) && p.homes.every((h) => h && typeof h.address === 'string' && (h.location === undefined || isValidLatLng(h.location))))) {
+      problems.push(`Thành viên "${key}": địa chỉ nhà không hợp lệ.`);
+    }
+    if (p.contact !== undefined && (typeof p.contact !== 'object' || (p.contact.phones !== undefined && !Array.isArray(p.contact.phones)) || (p.contact.socials !== undefined && !Array.isArray(p.contact.socials)))) {
+      problems.push(`Thành viên "${key}": thông tin liên hệ không hợp lệ.`);
+    }
+  });
+  return problems;
+};
+
+export const validatePlaces = (places: unknown): string[] => {
+  if (places === undefined) return [];
+  if (!places || typeof places !== 'object' || Array.isArray(places)) return ['Danh sách địa điểm ("places") không hợp lệ.'];
+  const kinds = Object.values(PlaceKind) as string[];
+  const problems: string[] = [];
+  Object.entries(places as Record<string, unknown>).forEach(([key, value]) => {
+    const place = value as Partial<Place>;
+    if (!place || typeof place !== 'object' || place.id !== key) { problems.push(`Địa điểm "${key}" không hợp lệ.`); return; }
+    if (typeof place.name !== 'string' || !place.name.trim()) problems.push(`Địa điểm "${key}" thiếu tên.`);
+    if (!kinds.includes(place.kind as string)) problems.push(`Địa điểm "${key}" có loại không hợp lệ.`);
+    if (place.location !== undefined && !isValidLatLng(place.location)) problems.push(`Địa điểm "${key}" có tọa độ không hợp lệ.`);
   });
   return problems;
 };
@@ -46,14 +75,14 @@ export const parseBackup = (content: string): FamilyTreeData => {
   if (wrapper.version && wrapper.version > BACKUP_VERSION) throw new Error('Bản sao lưu được tạo bởi phiên bản mới hơn của ứng dụng.');
   const data = (wrapper.format ? wrapper.data : parsed) as Partial<FamilyTreeData> | undefined;
 
-  const problems = validatePeople(data?.people);
+  const problems = [...validatePeople(data?.people), ...validatePlaces(data?.places)];
   if (problems.length > 0) {
     const shown = problems.slice(0, 5).join('\n');
     throw new Error(`Bản sao lưu không hợp lệ:\n${shown}${problems.length > 5 ? `\n… và ${problems.length - 5} lỗi khác` : ''}`);
   }
   const people = data!.people as People;
   const rootId = typeof data!.rootId === 'string' && people[data!.rootId] ? data!.rootId : Object.keys(people)[0] ?? null;
-  return { people, rootId };
+  return { people, places: (data!.places as Places | undefined) ?? {}, rootId };
 };
 
 /** Triggers a browser download of `content`. */

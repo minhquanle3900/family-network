@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Person, Gender, People } from '../types';
+import { Person, Gender, People, Place, Places } from '../types';
+import BurialWorshipFields from './map/BurialWorshipFields';
+import HomesFields from './map/HomesFields';
+import ContactFields from './ContactFields';
+import { cleanContact } from '../utils/contact';
 import XIcon from './icons/XIcon';
+import Modal, { Button } from './ui/Modal';
 import { getWeddingDate } from '../utils/marriage';
 import { formatLunarDate, isoToLunar } from '../utils/lunarCalendar';
 import { resizeImageToDataUrl } from '../utils/image';
@@ -12,6 +17,8 @@ interface MemberFormModalProps {
   initialData?: Person | null;
   people: People;
   defaultParentIds?: { fatherId?: string; motherId?: string };
+  places: Places;
+  onAddPlace: (data: Omit<Place, 'id'>) => string;
 }
 
 /** Ids of everyone descended from `id` (biological or adoptive), used to block cyclic parent links. */
@@ -31,7 +38,7 @@ const getDescendantIds = (people: People, id: string): Set<string> => {
   return result;
 };
 
-const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSubmit, initialData, people, defaultParentIds }) => {
+const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSubmit, initialData, people, defaultParentIds, places, onAddPlace }) => {
   const [formData, setFormData] = useState<Partial<Person>>({});
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -139,8 +146,18 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
     e.preventDefault();
     const problems = validate();
     setErrors(problems);
-    if (problems.length > 0) return;
-    onSubmit({ ...formData, name: formData.name!.trim() } as Omit<Person, 'id'> | (Partial<Person> & { id: string }));
+    if (problems.length > 0) {
+      document.getElementById('member-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    // Drop empty addresses and contact rows; set them to undefined explicitly so clearing them on edit sticks.
+    const homes = formData.homes?.filter((h) => h.address.trim() || h.location);
+    onSubmit({
+      ...formData,
+      name: formData.name!.trim(),
+      homes: homes?.length ? homes : undefined,
+      contact: cleanContact(formData.contact),
+    } as Omit<Person, 'id'> | (Partial<Person> & { id: string }));
   };
 
   const parentOptions = (gender: Gender) =>
@@ -150,24 +167,47 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
   const potentialSpouses = peopleList.filter(p => p.id !== initialData?.id && !spouseIds.includes(p.id));
   const lunarDeath = isoToLunar(formData.deathDate);
 
-  const inputStyle = "mt-1 block w-full border border-gray-300 rounded-md shadow-xs p-2 bg-gray-50 focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50 transition duration-150 ease-in-out";
+  const inputStyle = "mt-1 block w-full border border-gray-300 rounded-lg p-2 bg-white text-sm focus:outline-hidden focus:border-blue-500 focus:ring-3 focus:ring-blue-300/40 transition";
+
+  const sections = [
+    { id: 'basic', label: 'Cơ bản' },
+    { id: 'family', label: 'Gia đình' },
+    ...(!formData.deathDate || formData.contact || formData.homes?.length ? [{ id: 'contact', label: 'Liên hệ & nhà ở' }] : []),
+    { id: 'memorial', label: 'Mộ phần & thờ tự' },
+  ];
+  const scrollTo = (id: string) => document.getElementById(`member-form-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex justify-center items-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-        <div className="p-6">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-2xl font-bold text-gray-800">{initialData ? 'Chỉnh sửa thông tin' : 'Thêm thành viên mới'}</h2>
-            <button onClick={onClose} className="text-gray-500 hover:text-gray-800" aria-label="Đóng">
-              <XIcon className="w-6 h-6" />
-            </button>
-          </div>
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={initialData ? `Sửa thông tin: ${initialData.name}` : 'Thêm thành viên mới'}
+      subtitle={initialData ? 'Các thay đổi được lưu khi bấm "Lưu"' : 'Chỉ cần tên; các mục khác có thể bổ sung sau'}
+      padded={false}
+      footer={
+        <>
+          {errors.length > 0 && <span className="text-sm text-red-600 font-medium">Còn {errors.length} lỗi cần sửa</span>}
+          <Button className="ml-auto" onClick={onClose}>Hủy</Button>
+          <Button tone="primary" type="submit" form="member-form">{initialData ? 'Lưu thay đổi' : 'Thêm thành viên'}</Button>
+        </>
+      }
+    >
+      {/* Section shortcuts, pinned while the long form scrolls. */}
+      <nav className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b px-5 md:px-6 py-2 flex gap-1.5 overflow-x-auto no-scrollbar" aria-label="Các mục của biểu mẫu">
+        {sections.map((sec) => (
+          <button key={sec.id} type="button" onClick={() => scrollTo(sec.id)} className="px-3 py-1 rounded-full bg-gray-100 text-xs font-semibold text-gray-700 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap">
+            {sec.label}
+          </button>
+        ))}
+      </nav>
+          <form id="member-form" onSubmit={handleSubmit} className="space-y-4 px-5 md:px-6 py-5" noValidate>
             {errors.length > 0 && (
-              <ul className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-md p-3 list-disc list-inside" role="alert">
+              <ul className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3 list-disc list-inside" role="alert">
                 {errors.map(error => <li key={error}>{error}</li>)}
               </ul>
             )}
+            <FormSection id="basic" title="Thông tin cơ bản" />
             <div>
               <label className="block text-sm font-medium text-gray-700">Tên đầy đủ</label>
               <input type="text" name="name" value={formData.name || ''} onChange={handleChange} required className={inputStyle}/>
@@ -183,6 +223,10 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
                 <label className="block text-sm font-medium text-gray-700">Chi/Phái</label>
                 <input type="text" name="branch" value={formData.branch || ''} onChange={handleChange} placeholder="VD: Chi 1, Chi 2..." className={inputStyle}/>
               </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700">Vai vế / danh xưng <span className="font-normal text-gray-400">(tuỳ chọn)</span></label>
+              <input type="text" name="title" value={formData.title || ''} onChange={handleChange} placeholder="VD: Trưởng tộc, Cháu đích tôn — để trống để tự xác định" className={inputStyle}/>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700">Ảnh đại diện</label>
@@ -223,6 +267,7 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
                 {lunarDeath && <p className="mt-1 text-xs text-gray-500">Âm lịch: {formatLunarDate(lunarDeath)} (ngày giỗ)</p>}
               </div>
             </div>
+            <FormSection id="family" title="Gia đình" hint="Cha mẹ ruột, cha mẹ nuôi, vợ/chồng và ngày cưới" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700">Cha (ruột)</label>
@@ -286,15 +331,45 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
               <label className="block text-sm font-medium text-gray-700">Tiểu sử</label>
               <textarea name="bio" value={formData.bio || ''} onChange={handleChange} rows={3} className={inputStyle}></textarea>
             </div>
-            <div className="flex justify-end pt-4">
-              <button type="button" onClick={onClose} className="bg-gray-200 text-gray-800 px-4 py-2 rounded-md mr-2 hover:bg-gray-300">Hủy</button>
-              <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700">Lưu</button>
-            </div>
+            {sections.some((sec) => sec.id === 'contact') && <FormSection id="contact" title="Liên hệ & nhà ở" hint="Để họ hàng gọi điện, nhắn Zalo, ghé thăm" />}
+            {/* Contact details and homes are for the living, but kept editable if already filled in. */}
+            {(!formData.deathDate || formData.contact) && (
+              <ContactFields contact={formData.contact} onChange={(contact) => setFormData(prev => ({ ...prev, contact }))} />
+            )}
+            {(!formData.deathDate || (formData.homes?.length ?? 0) > 0) && (
+              <HomesFields
+                homes={formData.homes ?? []}
+                onChange={(homes) => setFormData(prev => ({ ...prev, homes }))}
+                personId={initialData?.id}
+                spouseIds={formData.spouseIds ?? []}
+                people={people}
+              />
+            )}
+            <FormSection id="memorial" title="Mộ phần & thờ tự" />
+            {formData.deathDate || formData.burial || formData.worship ? (
+              <BurialWorshipFields
+                burial={formData.burial}
+                worship={formData.worship}
+                onBurialChange={(burial) => setFormData(prev => ({ ...prev, burial }))}
+                onWorshipChange={(worship) => setFormData(prev => ({ ...prev, worship }))}
+                places={places}
+                peopleList={peopleList}
+                onAddPlace={onAddPlace}
+              />
+            ) : (
+              <p className="text-sm text-gray-500 bg-gray-50 rounded-md p-3">Nhập <b>ngày mất</b> để thêm thông tin mộ phần, tọa độ và nơi thờ tự.</p>
+            )}
           </form>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 };
+
+/** Heading that the section shortcuts scroll to. */
+const FormSection: React.FC<{ id: string; title: string; hint?: string }> = ({ id, title, hint }) => (
+  <div id={`member-form-${id}`} className="scroll-mt-14 pt-2 first:pt-0">
+    <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wide">{title}</h3>
+    {hint && <p className="text-xs text-gray-500">{hint}</p>}
+  </div>
+);
 
 export default MemberFormModal;

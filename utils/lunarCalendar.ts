@@ -225,3 +225,26 @@ export const lunarAnniversaryInYear = (lunar: LunarDate, lunarYear: number): Dat
   }
   return null;
 };
+
+/**
+ * Next death anniversary (giỗ) on or after `from`, following the lunar calendar.
+ * `years` counts lunar years since the death (1 = giỗ đầu).
+ */
+export const nextDeathAnniversary = (deathDate: string | undefined, from: Date = new Date()): { date: Date; years: number; lunar: LunarDate } | null => {
+  const lunarDeath = isoToLunar(deathDate);
+  if (!lunarDeath) return null;
+  const today = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const currentLunarYear = solarToLunar({ day: today.getDate(), month: today.getMonth() + 1, year: today.getFullYear() }).year;
+  for (const lunarYear of [currentLunarYear, currentLunarYear + 1, currentLunarYear + 2]) {
+    if (lunarYear <= lunarDeath.year) continue;
+    const date = lunarAnniversaryInYear(lunarDeath, lunarYear);
+    if (date && date >= today) {
+      return { date, years: lunarYear - lunarDeath.year, lunar: { ...lunarDeath, year: lunarYear, isLeapMonth: false } };
+    }
+  }
+  return null;
+};
+
+/** Customary name of a death anniversary: giỗ đầu, giỗ hết (đại tường), then "Giỗ N năm". */
+export const deathAnniversaryLabel = (years: number): string =>
+  years === 1 ? 'Giỗ đầu' : years === 2 ? 'Giỗ hết (đại tường)' : `Giỗ ${years} năm`;

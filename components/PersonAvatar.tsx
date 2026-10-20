@@ -1,0 +1,29 @@
+import React from 'react';
+import { Gender, Person } from '../types';
+
+const SIZES = {
+  sm: 'w-9 h-9 text-xs',
+  md: 'w-12 h-12 text-sm',
+  lg: 'w-20 h-20 text-xl',
+  xl: 'w-28 h-28 text-3xl',
+} as const;
+
+/** Initials of the last two words: "Nguyễn Văn An" → "VA". */
+const initials = (name: string) =>
+  name.replace(/\([^)]*\)/g, '').trim().split(/\s+/).slice(-2).map((w) => w[0]?.toUpperCase() ?? '').join('');
+
+/** Photo, or coloured initials when there is none; greyed out for the deceased. */
+const PersonAvatar: React.FC<{ person: Person; size?: keyof typeof SIZES; ring?: boolean; className?: string }> = ({
+  person, size = 'md', ring = false, className = '',
+}) => {
+  const deceased = !!person.deathDate;
+  const tint = person.gender === Gender.Male ? 'bg-blue-100 text-blue-700' : person.gender === Gender.Female ? 'bg-pink-100 text-pink-700' : 'bg-gray-100 text-gray-600';
+  const base = `${SIZES[size]} rounded-full shrink-0 object-cover ${ring ? 'ring-4 ring-white shadow-md' : ''} ${deceased ? 'grayscale' : ''} ${className}`;
+  return person.photoUrl ? (
+    <img src={person.photoUrl} alt={person.name} className={base} />
+  ) : (
+    <div className={`${base} ${tint} flex items-center justify-center font-bold`} aria-label={person.name}>{initials(person.name)}</div>
+  );
+};
+
+export default PersonAvatar;

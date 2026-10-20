@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { People, Person, Gender } from '../types';
+import { People, Person, Gender, LatLng, Place } from '../types';
+import { applySampleBurials, SampleBurialResult } from '../utils/sampleBurials';
 import { findRelationship as findKinship } from '../utils/relationship';
 import { FamilyTreeData } from '../utils/backup';
 
@@ -12,7 +13,8 @@ const getInitialData = (): FamilyTreeData => {
       const parsedData = JSON.parse(savedData);
       // Basic validation to ensure it's not just any random JSON
       if (parsedData && typeof parsedData.people === 'object' && 'rootId' in parsedData) {
-          return parsedData;
+          // Data saved before places existed has no `places` key.
+          return { places: {}, ...parsedData };
       }
     } catch (error) {
       console.error("Failed to parse family tree data from localStorage, using default data.", error);
@@ -65,7 +67,9 @@ const getInitialData = (): FamilyTreeData => {
     '300': { id: '300', name: 'Chú Năm (Chi 3)', gender: Gender.Male, fatherId: '30', motherId: '31', birthDate: '1925-01-01', photoUrl: 'https://picsum.photos/seed/300/100', branch: 'Chi 3' },
     '302': { id: '302', name: 'Chị D (Cháu Chi 3)', gender: Gender.Female, fatherId: '30', motherId: '31', spouseIds: ['2000'], birthDate: '1952-01-01', photoUrl: 'https://picsum.photos/seed/302/100', branch: 'Chi 3', bio: 'Lấy anh họ bên Chi 2.' },
   };
-  return { people, rootId: '1' };
+
+  // Graves, cemetery and ancestral halls for the sample family (see utils/sampleBurials.ts).
+  return applySampleBurials({ people, places: {}, rootId: '1' }).data;
 };
 
 
@@ -96,7 +100,7 @@ const syncSpouses = (people: People, id: string, previousSpouseIds: string[]): v
 
 export const useFamilyTree = () => {
   const [data, setData] = useState(getInitialData);
-  const { people, rootId } = data;
+  const { people, places, rootId } = data;
 
   const [storageError, setStorageError] = useState<string | null>(null);
 
@@ -121,7 +125,7 @@ export const useFamilyTree = () => {
         syncSpouses(newPeople, newId, []);
 
         const newRootId = prevData.rootId === null ? newId : prevData.rootId;
-        return { people: newPeople, rootId: newRootId };
+        return { ...prevData, people: newPeople, rootId: newRootId };
     });
   }, []);
 
@@ -137,10 +141,8 @@ export const useFamilyTree = () => {
     });
   }, []);
 
+  /** Removes a person and every reference to them. Ask the user first: this cannot be undone. */
   const deletePerson = useCallback((id: string) => {
-    if (!window.confirm("Bạn có chắc chắn muốn xóa thành viên này? Hành động này không thể hoàn tác.")) {
-        return;
-    }
     setData(prevData => {
         const newPeople = { ...prevData.people };
         const personToDelete = newPeople[id];
@@ -151,7 +153,7 @@ export const useFamilyTree = () => {
         // Clean up spouse and parent references, copying every person that changes
         (Object.values(newPeople) as Person[]).forEach((p) => {
             const refsDeleted = p.spouseIds?.includes(id) || p.fatherId === id || p.motherId === id
-                || p.adoptiveFatherId === id || p.adoptiveMotherId === id;
+                || p.adoptiveFatherId === id || p.adoptiveMotherId === id || p.worship?.caretakerId === id;
             if (!refsDeleted) return;
             newPeople[p.id] = {
                 ...p,
@@ -161,12 +163,48 @@ export const useFamilyTree = () => {
                 motherId: p.motherId === id ? undefined : p.motherId,
                 adoptiveFatherId: p.adoptiveFatherId === id ? undefined : p.adoptiveFatherId,
                 adoptiveMotherId: p.adoptiveMotherId === id ? undefined : p.adoptiveMotherId,
+                worship: p.worship && { ...p.worship, caretakerId: p.worship.caretakerId === id ? undefined : p.worship.caretakerId },
             };
+        });
+
+        const newPlaces = { ...prevData.places };
+        (Object.values(newPlaces) as Place[]).forEach((place) => {
+            if (place.caretakerId === id) newPlaces[place.id] = { ...place, caretakerId: undefined };
         });
 
         const newRootId = prevData.rootId === id ? (Object.keys(newPeople)[0] || null) : prevData.rootId;
 
-        return { people: newPeople, rootId: newRootId };
+        return { people: newPeople, places: newPlaces, rootId: newRootId };
+    });
+  }, []);
+
+  const addPlace = useCallback((placeData: Omit<Place, 'id'>): string => {
+    const id = `p-${Date.now().toString(36)}`;
+    setData(prevData => ({ ...prevData, places: { ...prevData.places, [id]: { ...placeData, id } } }));
+    return id;
+  }, []);
+
+  const updatePlace = useCallback((id: string, placeData: Partial<Place>) => {
+    setData(prevData => prevData.places[id]
+      ? { ...prevData, places: { ...prevData.places, [id]: { ...prevData.places[id], ...placeData, id } } }
+      : prevData);
+  }, []);
+
+  /** Deletes a place and unlinks every grave / altar that pointed to it. */
+  const deletePlace = useCallback((id: string) => {
+    setData(prevData => {
+      const places = { ...prevData.places };
+      delete places[id];
+      const people = { ...prevData.people };
+      (Object.values(people) as Person[]).forEach((p) => {
+        if (p.burial?.placeId !== id && p.worship?.placeId !== id) return;
+        people[p.id] = {
+          ...p,
+          burial: p.burial && { ...p.burial, placeId: p.burial.placeId === id ? undefined : p.burial.placeId },
+          worship: p.worship && { ...p.worship, placeId: p.worship.placeId === id ? undefined : p.worship.placeId },
+        };
+      });
+      return { ...prevData, people, places };
     });
   }, []);
 
@@ -201,11 +239,30 @@ export const useFamilyTree = () => {
     [people]
   );
 
+  /** Sets (or clears) the exact coordinates of a person's grave, keeping the rest of the burial info. */
+  const setGraveLocation = useCallback((personId: string, location: LatLng | undefined) => {
+    setData(prevData => {
+      const person = prevData.people[personId];
+      if (!person) return prevData;
+      return { ...prevData, people: { ...prevData.people, [personId]: { ...person, burial: { ...person.burial, location } } } };
+    });
+  }, []);
+
+  /** Fills in sample graves/places for deceased people without a position (see applySampleBurials). */
+  const loadSampleBurials = useCallback((): SampleBurialResult => {
+    // Computed from the current snapshot so the caller can report counts synchronously.
+    const result = applySampleBurials(data);
+    setData(result.data);
+    return result;
+  }, [data]);
+
   /** Replaces the whole tree, e.g. when restoring a backup or importing GEDCOM. */
   const replaceData = useCallback((next: FamilyTreeData) => setData(next), []);
 
   // Memoized so consumers' effects and memos don't re-run on every render.
   const peopleList = useMemo(() => Object.values(people) as Person[], [people]);
 
-  return { people, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList, replaceData, storageError };
+  const placeList = useMemo(() => Object.values(places) as Place[], [places]);
+
+  return { people, places, placeList, addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials, rootId, addPerson, updatePerson, deletePerson, getPerson, getChildren, getBranchFounders, findRelationship, peopleList, replaceData, storageError };
 };

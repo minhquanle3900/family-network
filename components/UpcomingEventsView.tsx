@@ -1,203 +1,336 @@
-import React, { useMemo } from 'react';
-import { Person, Gender } from '../types';
-import EventTypeIcon from './EventTypeIcon';
-import { isPresumedLiving } from '../utils/calculateAge';
-import MaleIcon from './icons/MaleIcon';
-import FemaleIcon from './icons/FemaleIcon';
+import React, { useMemo, useState } from 'react';
+import { Person, Places } from '../types';
+import PersonAvatar from './PersonAvatar';
 import { getWeddingDate } from '../utils/marriage';
-import { formatLunarDate, isoToLunar, lunarAnniversaryInYear, solarToLunar } from '../utils/lunarCalendar';
+import { deathAnniversaryLabel, formatLunarDate, nextDeathAnniversary, parseIsoDate, solarToLunar } from '../utils/lunarCalendar';
+import { splitNameNote } from '../utils/familyRoles';
+import { formatPhone, telUrl } from '../utils/contact';
+import { directionsUrl } from '../utils/geo';
+import { downloadFile } from '../utils/backup';
 
-const deathAnniversaryLabel = (years: number) =>
-  years === 1 ? 'Giỗ đầu' : years === 2 ? 'Giỗ hết (đại tường)' : `Giỗ ${years} năm`;
-
-type EventType = 'Sinh nhật' | 'Giỗ' | 'Ngày cưới' | 'Mừng thọ' | 'Đầy tháng' | '100 ngày mất';
+type EventType = 'Giỗ' | 'Sinh nhật' | 'Mừng thọ' | 'Ngày cưới' | 'Đầy tháng' | '100 ngày';
 
 interface UpcomingEvent {
+  key: string;
   date: Date;
-  person: Person;
   type: EventType;
-  description: string;
+  person: Person;
+  title: string;
+  details: string[];
+  /** Where the family gathers (place of worship for a giỗ, the person's home otherwise). */
+  venue?: { name: string; location?: { lat: number; lng: number } };
+  /** Who to call about it (the incense keeper for a giỗ). */
+  contact?: { name: string; phone?: string };
 }
 
 interface UpcomingEventsViewProps {
   peopleList: Person[];
   getPerson: (id: string | undefined) => Person | undefined;
   onViewPerson: (person: Person) => void;
+  places: Places;
 }
 
-const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined) => Person | undefined): UpcomingEvent[] => {
-  const allEvents: UpcomingEvent[] = [];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const oneYearFromNow = new Date(today);
-  oneYearFromNow.setFullYear(today.getFullYear() + 1);
-  const todayLunarYear = solarToLunar({ day: today.getDate(), month: today.getMonth() + 1, year: today.getFullYear() }).year;
+const TYPE_STYLE: Record<EventType, { icon: string; badge: string; bar: string }> = {
+  'Giỗ': { icon: '🕯', badge: 'bg-amber-100 text-amber-900', bar: 'bg-amber-500' },
+  'Sinh nhật': { icon: '🎂', badge: 'bg-pink-100 text-pink-800', bar: 'bg-pink-500' },
+  'Mừng thọ': { icon: '🍑', badge: 'bg-red-100 text-red-800', bar: 'bg-red-500' },
+  'Ngày cưới': { icon: '💍', badge: 'bg-rose-100 text-rose-800', bar: 'bg-rose-500' },
+  'Đầy tháng': { icon: '👶', badge: 'bg-sky-100 text-sky-800', bar: 'bg-sky-500' },
+  '100 ngày': { icon: '🙏', badge: 'bg-slate-200 text-slate-800', bar: 'bg-slate-600' },
+};
 
-  peopleList.forEach(person => {
-    // 1. Birthday for living people
-    if (person.birthDate && isPresumedLiving(person)) {
-      const birthDate = new Date(person.birthDate);
-      const thisYearBirthday = new Date(today.getFullYear(), birthDate.getMonth(), birthDate.getDate());
-      
-      const nextBirthday = thisYearBirthday < today
-        ? new Date(today.getFullYear() + 1, birthDate.getMonth(), birthDate.getDate())
-        : thisYearBirthday;
-      
-      if (nextBirthday < oneYearFromNow) {
-        const age = nextBirthday.getFullYear() - birthDate.getFullYear();
-        allEvents.push({ date: nextBirthday, person, type: 'Sinh nhật', description: `Mừng sinh nhật lần thứ ${age}` });
-      }
-    }
+const RANGES = [
+  { days: 30, label: '30 ngày' },
+  { days: 90, label: '3 tháng' },
+  { days: 365, label: '12 tháng' },
+];
 
-    // 2. Longevity for living people
-    if (person.birthDate && isPresumedLiving(person)) {
-        const birthDate = new Date(person.birthDate);
-        const longevityAges = [70, 80, 90, 100];
-        longevityAges.forEach(age => {
-            const longevityYear = birthDate.getFullYear() + age;
-            if (longevityYear >= today.getFullYear() && longevityYear <= oneYearFromNow.getFullYear()) {
-                const longevityDate = new Date(longevityYear, birthDate.getMonth(), birthDate.getDate());
-                if(longevityDate >= today && longevityDate < oneYearFromNow) {
-                    allEvents.push({ date: longevityDate, person, type: 'Mừng thọ', description: `Mừng thọ ${age} tuổi` });
-                }
-            }
+const DAY_MS = 86400000;
+const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const daysUntil = (date: Date, today: Date) => Math.round((date.getTime() - today.getTime()) / DAY_MS);
+const lunarOf = (date: Date) => solarToLunar({ day: date.getDate(), month: date.getMonth() + 1, year: date.getFullYear() });
+const shortName = (p: Person) => splitNameNote(p.name).main;
+
+/** Next yearly occurrence of a 'YYYY-MM-DD' date on or after today (Feb 29 falls on Feb 28). */
+const nextYearly = (iso: string, today: Date): { date: Date; years: number } | null => {
+  const d = parseIsoDate(iso);
+  if (!d) return null;
+  for (const year of [today.getFullYear(), today.getFullYear() + 1]) {
+    const day = d.month === 2 && d.day === 29 && new Date(year, 1, 29).getMonth() !== 1 ? 28 : d.day;
+    const date = new Date(year, d.month - 1, day);
+    if (date >= today) return { date, years: year - d.year };
+  }
+  return null;
+};
+
+const generateEvents = (peopleList: Person[], getPerson: (id: string | undefined) => Person | undefined, places: Places, today: Date, horizon: Date): UpcomingEvent[] => {
+  const events: UpcomingEvent[] = [];
+  const within = (date: Date) => date >= today && date < horizon;
+  const home = (p: Person) => {
+    const h = p.homes?.find((x) => x.primary) ?? p.homes?.[0];
+    return h ? { name: `Nhà ${shortName(p)}`, location: h.location } : undefined;
+  };
+  const phoneOf = (p?: Person) => p?.contact?.phones?.[0]?.number ?? p?.homes?.find((h) => h.phone)?.phone;
+
+  peopleList.forEach((person) => {
+    const alive = !person.deathDate;
+
+    if (alive && person.birthDate) {
+      const next = nextYearly(person.birthDate, today);
+      if (next && within(next.date) && next.years > 0) {
+        const longevity = [60, 70, 80, 90, 100].includes(next.years);
+        events.push({
+          key: `b-${person.id}`, date: next.date, type: longevity ? 'Mừng thọ' : 'Sinh nhật', person,
+          title: longevity ? `Mừng thọ ${next.years} tuổi` : `Sinh nhật lần thứ ${next.years}`,
+          details: [], venue: home(person), contact: { name: shortName(person), phone: phoneOf(person) },
         });
-    }
-
-    // 3. Death anniversary (giỗ), kept on the lunar calendar as is customary
-    const lunarDeath = isoToLunar(person.deathDate);
-    if (lunarDeath) {
-      for (const lunarYear of [todayLunarYear, todayLunarYear + 1]) {
-        if (lunarYear <= lunarDeath.year) continue;
-        const date = lunarAnniversaryInYear(lunarDeath, lunarYear);
-        if (date && date >= today && date < oneYearFromNow) {
-          const lunarLabel = formatLunarDate({ ...lunarDeath, year: lunarYear, isLeapMonth: false }, false);
-          allEvents.push({ date, person, type: 'Giỗ', description: `${deathAnniversaryLabel(lunarYear - lunarDeath.year)} · ngày ${lunarLabel} âm lịch` });
-          break;
-        }
+      }
+      const birth = parseIsoDate(person.birthDate);
+      if (birth) {
+        const fullMonth = new Date(birth.year, birth.month, birth.day);
+        if (within(fullMonth)) events.push({ key: `fm-${person.id}`, date: fullMonth, type: 'Đầy tháng', person, title: 'Lễ đầy tháng', details: [], venue: home(person) });
       }
     }
-    
-    // 4. 100 days after death
-    if (person.deathDate) {
-        const deathDate = new Date(person.deathDate);
-        const oneHundredDaysDate = new Date(deathDate);
-        oneHundredDaysDate.setDate(deathDate.getDate() + 99);
-        if (oneHundredDaysDate >= today && oneHundredDaysDate < oneYearFromNow) {
-            allEvents.push({ date: oneHundredDaysDate, person, type: '100 ngày mất', description: `Lễ 100 ngày mất` });
-        }
+
+    // Giỗ follows the lunar calendar.
+    const gio = nextDeathAnniversary(person.deathDate, today);
+    if (gio && within(gio.date)) {
+      const worshipPlace = person.worship?.placeId ? places[person.worship.placeId] : undefined;
+      const keeper = getPerson(person.worship?.caretakerId);
+      events.push({
+        key: `g-${person.id}`, date: gio.date, type: 'Giỗ', person,
+        title: deathAnniversaryLabel(gio.years),
+        details: [`Ngày ${formatLunarDate(gio.lunar, false)} âm lịch`, `Mất năm ${person.deathDate!.slice(0, 4)}`],
+        venue: worshipPlace ? { name: worshipPlace.name, location: worshipPlace.location } : undefined,
+        contact: keeper ? { name: `${shortName(keeper)} (giữ hương hỏa)`, phone: phoneOf(keeper) } : undefined,
+      });
     }
 
-    // 5. Full month celebration
-    if (person.birthDate && isPresumedLiving(person)) {
-        const birthDate = new Date(person.birthDate);
-        const fullMonthDate = new Date(birthDate);
-        fullMonthDate.setMonth(birthDate.getMonth() + 1);
-        if (fullMonthDate >= today && fullMonthDate < oneYearFromNow) {
-            allEvents.push({ date: fullMonthDate, person, type: 'Đầy tháng', description: `Lễ đầy tháng` });
-        }
+    const death = parseIsoDate(person.deathDate);
+    if (death) {
+      // Lễ 100 ngày counts the day of death as day 1.
+      const hundred = new Date(death.year, death.month - 1, death.day + 99);
+      if (within(hundred)) events.push({ key: `h-${person.id}`, date: hundred, type: '100 ngày', person, title: 'Lễ 100 ngày (tốt khốc)', details: [] });
     }
 
-    // 6. Wedding anniversary, once per couple while both are alive
-    if (isPresumedLiving(person)) {
-      person.spouseIds?.forEach(spouseId => {
-        const spouse = getPerson(spouseId);
-        const weddingDateStr = spouse && getWeddingDate(person, spouse);
-        if (!spouse || !isPresumedLiving(spouse) || person.id > spouse.id || !weddingDateStr) return;
-
-        const weddingDate = new Date(weddingDateStr);
-        const thisYearAnniversary = new Date(today.getFullYear(), weddingDate.getMonth(), weddingDate.getDate());
-        const nextAnniversary = thisYearAnniversary < today
-          ? new Date(today.getFullYear() + 1, weddingDate.getMonth(), weddingDate.getDate())
-          : thisYearAnniversary;
-
-        if (nextAnniversary < oneYearFromNow) {
-          const years = nextAnniversary.getFullYear() - weddingDate.getFullYear();
-          allEvents.push({
-            date: nextAnniversary,
-            person,
-            type: 'Ngày cưới',
-            description: `Kỷ niệm ${years} năm ngày cưới với ${spouse.name}`,
+    // Wedding anniversaries, once per couple while both are alive.
+    if (alive) {
+      person.spouseIds?.forEach((sid) => {
+        const spouse = getPerson(sid);
+        const wedding = spouse && getWeddingDate(person, spouse);
+        if (!spouse || spouse.deathDate || person.id > spouse.id || !wedding) return;
+        const next = nextYearly(wedding, today);
+        if (next && within(next.date) && next.years > 0) {
+          events.push({
+            key: `w-${person.id}-${sid}`, date: next.date, type: 'Ngày cưới', person,
+            title: `${next.years} năm ngày cưới`, details: [`Cùng ${shortName(spouse)}`],
+            venue: home(person), contact: { name: shortName(person), phone: phoneOf(person) },
           });
         }
       });
     }
   });
-
-  return allEvents.sort((a, b) => a.date.getTime() - b.date.getTime());
+  return events.sort((a, b) => a.date.getTime() - b.date.getTime());
 };
 
-const formatDate = (date: Date) => {
-    return date.toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-}
-
-const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, getPerson, onViewPerson }) => {
-    const events = useMemo(() => generateEvents(peopleList, getPerson), [peopleList, getPerson]);
-
-    if (events.length === 0) {
-        return (
-            <div className="text-center bg-white p-12 rounded-lg shadow-md">
-                <h2 className="text-2xl font-semibold mb-4">Không có sự kiện nào sắp tới</h2>
-                <p className="text-gray-600">Không có ngày kỷ niệm nào trong vòng một năm tới.</p>
-            </div>
-        );
-    }
-    
-    const today = new Date();
-    today.setHours(0,0,0,0);
-    const nextWeek = new Date(today);
-    nextWeek.setDate(today.getDate() + 7);
-    
-    const endOfThisMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    const endOfNextMonth = new Date(today.getFullYear(), today.getMonth() + 2, 0);
-
-    const groupEvents = (events: UpcomingEvent[]) => {
-        return {
-            next7Days: events.filter(e => e.date >= today && e.date < nextWeek),
-            thisMonth: events.filter(e => e.date >= nextWeek && e.date <= endOfThisMonth),
-            nextMonth: events.filter(e => e.date > endOfThisMonth && e.date <= endOfNextMonth),
-            later: events.filter(e => e.date > endOfNextMonth)
-        };
-    };
-    
-    const groupedEvents = groupEvents(events);
-
-    const EventGroup: React.FC<{title: string, events: UpcomingEvent[]}> = ({ title, events }) => {
-        if (events.length === 0) return null;
-        return (
-            <div className="mb-8">
-                <h2 className="text-xl font-bold text-gray-700 mb-4 pb-2 border-b-2 border-gray-200">{title}</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {events.map((event, index) => (
-                        <div key={index} className="bg-white p-4 rounded-lg shadow-xs border border-gray-100 hover:shadow-md transition-shadow cursor-pointer" onClick={() => onViewPerson(event.person)}>
-                            <div className="flex items-start space-x-4">
-                                <EventTypeIcon type={event.type} />
-                                <div className="flex-1">
-                                    <p className="font-bold text-gray-800 flex items-center gap-1.5">
-                                      <span>{event.person.name}</span>
-                                      <span className="inline-flex" title="Nam">{event.person.gender === Gender.Male && <MaleIcon className="w-4 h-4 text-blue-500" />}</span>
-                                      <span className="inline-flex" title="Nữ">{event.person.gender === Gender.Female && <FemaleIcon className="w-4 h-4 text-pink-500" />}</span>
-                                    </p>
-                                    <p className="text-sm text-gray-600">{event.description}</p>
-                                    <p className="text-sm font-semibold text-blue-600 mt-1">{formatDate(event.date)}</p>
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        )
-    }
-
-    return (
-        <div className="bg-gray-50 p-4 sm:p-6 rounded-lg">
-             <h1 className="text-3xl font-bold text-gray-800 mb-6">Sự kiện & Kỷ niệm sắp tới</h1>
-             <EventGroup title="Trong tuần tới" events={groupedEvents.next7Days} />
-             <EventGroup title="Trong tháng này" events={groupedEvents.thisMonth} />
-             <EventGroup title="Tháng sau" events={groupedEvents.nextMonth} />
-             <EventGroup title="Các tháng tiếp theo" events={groupedEvents.later} />
-        </div>
+/** iCalendar file of the listed events, for Google Calendar / iPhone / Outlook. */
+const toIcs = (events: UpcomingEvent[]) => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const ymd = (d: Date) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  const esc = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Gia pha dong ho//VI', 'CALSCALE:GREGORIAN'];
+  events.forEach((e) => {
+    const end = new Date(e.date.getTime() + DAY_MS);
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${e.key}-${ymd(e.date)}@gia-pha`,
+      `DTSTAMP:${ymd(new Date())}T000000Z`,
+      `DTSTART;VALUE=DATE:${ymd(e.date)}`,
+      `DTEND;VALUE=DATE:${ymd(end)}`,
+      `SUMMARY:${esc(`${e.type}: ${shortName(e.person)} — ${e.title}`)}`,
+      `DESCRIPTION:${esc([...e.details, e.venue && `Tại: ${e.venue.name}`].filter(Boolean).join('\n'))}`,
+      ...(e.venue?.name ? [`LOCATION:${esc(e.venue.name)}`] : []),
+      // Reminder two days before.
+      'BEGIN:VALARM', 'TRIGGER:-P2D', 'ACTION:DISPLAY', `DESCRIPTION:${esc(`${e.type} ${shortName(e.person)}`)}`, 'END:VALARM',
+      'END:VEVENT',
     );
+  });
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+};
+
+const UpcomingEventsView: React.FC<UpcomingEventsViewProps> = ({ peopleList, getPerson, onViewPerson, places }) => {
+  const [rangeDays, setRangeDays] = useState(90);
+  const [hidden, setHidden] = useState<Set<EventType>>(new Set());
+  const [branch, setBranch] = useState('');
+  const today = useMemo(startOfToday, []);
+  const horizon = useMemo(() => new Date(today.getTime() + rangeDays * DAY_MS), [today, rangeDays]);
+  const branches = useMemo(() => [...new Set(peopleList.map((p) => p.branch).filter(Boolean) as string[])].sort(), [peopleList]);
+
+  const allEvents = useMemo(() => generateEvents(peopleList, getPerson, places, today, horizon), [peopleList, getPerson, places, today, horizon]);
+  const inBranch = allEvents.filter((e) => !branch || e.person.branch === branch);
+  const events = inBranch.filter((e) => !hidden.has(e.type));
+  const counts = inBranch.reduce<Partial<Record<EventType, number>>>((acc, e) => ({ ...acc, [e.type]: (acc[e.type] ?? 0) + 1 }), {});
+  const todayEvents = events.filter((e) => daysUntil(e.date, today) === 0);
+  const nextUp = events.filter((e) => daysUntil(e.date, today) > 0).slice(0, 3);
+
+  // Agenda grouped by solar month.
+  const months = useMemo(() => {
+    const groups = new Map<string, UpcomingEvent[]>();
+    events.forEach((e) => {
+      const key = `${e.date.getFullYear()}-${String(e.date.getMonth() + 1).padStart(2, '0')}`;
+      groups.set(key, [...(groups.get(key) ?? []), e]);
+    });
+    return [...groups.entries()];
+  }, [events]);
+
+  const todayLunar = lunarOf(today);
+  const toggleType = (type: EventType) => setHidden((prev) => { const next = new Set(prev); if (next.has(type)) next.delete(type); else next.add(type); return next; });
+  const when = (e: UpcomingEvent) => { const d = daysUntil(e.date, today); return d === 0 ? 'Hôm nay' : d === 1 ? 'Ngày mai' : `Còn ${d} ngày`; };
+
+  const Actions: React.FC<{ e: UpcomingEvent; compact?: boolean }> = ({ e, compact }) => (
+    <div className={`flex flex-wrap gap-1.5 ${compact ? '' : 'mt-2'}`}>
+      <button onClick={() => onViewPerson(e.person)} className="px-2.5 py-1 rounded-full border text-xs font-semibold hover:bg-gray-50">Hồ sơ</button>
+      {e.venue?.location && <a href={directionsUrl(e.venue.location)} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 rounded-full border text-xs font-semibold hover:bg-gray-50">Chỉ đường</a>}
+      {e.contact?.phone && <a href={telUrl(e.contact.phone)} className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700">Gọi {formatPhone(e.contact.phone)}</a>}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Today */}
+      <div className="rounded-2xl bg-gradient-to-r from-amber-500 to-red-500 text-white p-5 shadow-md flex flex-wrap items-center gap-4">
+        <div>
+          <p className="text-sm opacity-90">Hôm nay</p>
+          <p className="text-2xl font-bold capitalize">{today.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })}</p>
+          <p className="font-serif italic opacity-90">Âm lịch: {formatLunarDate(todayLunar)}</p>
+        </div>
+        <div className="ml-auto text-right">
+          {todayEvents.length > 0 ? (
+            todayEvents.map((e) => <p key={e.key} className="font-semibold">{TYPE_STYLE[e.type].icon} {e.type} {shortName(e.person)}</p>)
+          ) : (
+            <p className="opacity-90">Không có sự kiện nào hôm nay</p>
+          )}
+          <p className="text-sm opacity-90 mt-1">{events.length} sự kiện trong {RANGES.find((r) => r.days === rangeDays)?.label.toLowerCase()} tới</p>
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="bg-white rounded-xl border shadow-xs p-3 flex flex-wrap items-center gap-3">
+        <div className="flex gap-1 bg-gray-50 rounded-lg p-1" role="group" aria-label="Khoảng thời gian">
+          {RANGES.map((r) => (
+            <button key={r.days} onClick={() => setRangeDays(r.days)} className={`px-3 py-1.5 text-sm font-semibold rounded-lg ${rangeDays === r.days ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}>{r.label}</button>
+          ))}
+        </div>
+        {branches.length > 0 && (
+          <select value={branch} onChange={(e) => setBranch(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm" aria-label="Lọc theo chi">
+            <option value="">Tất cả các chi</option>
+            {branches.map((b) => <option key={b}>{b}</option>)}
+          </select>
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {(Object.keys(TYPE_STYLE) as EventType[]).filter((t) => counts[t]).map((t) => (
+            <button
+              key={t}
+              onClick={() => toggleType(t)}
+              aria-pressed={!hidden.has(t)}
+              className={`px-2.5 py-1 rounded-full text-xs font-semibold transition ${hidden.has(t) ? 'bg-white border text-gray-400 line-through' : TYPE_STYLE[t].badge}`}
+            >
+              {TYPE_STYLE[t].icon} {t} <span className="opacity-60">{counts[t]}</span>
+            </button>
+          ))}
+        </div>
+        <button
+          onClick={() => downloadFile(toIcs(events), `su_kien_gia_pha_${today.toISOString().slice(0, 10)}.ics`, 'text/calendar;charset=utf-8')}
+          disabled={events.length === 0}
+          className="md:ml-auto px-3 py-1.5 rounded-lg border text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          title="Tải tệp .ics để thêm vào Google Calendar, iPhone, Outlook (có nhắc trước 2 ngày)"
+        >
+          📅 Thêm vào lịch điện thoại
+        </button>
+      </div>
+
+      {events.length === 0 ? (
+        <div className="bg-white rounded-xl border p-12 text-center text-gray-500">Không có sự kiện nào trong khoảng thời gian và bộ lọc đã chọn.</div>
+      ) : (
+        <>
+          {/* Next up */}
+          {nextUp.length > 0 && (
+            <div className="grid md:grid-cols-3 gap-3">
+              {nextUp.map((e) => (
+                <div key={e.key} className="bg-white rounded-xl border shadow-xs overflow-hidden">
+                  <div className={`h-1.5 ${TYPE_STYLE[e.type].bar}`} />
+                  <div className="p-4">
+                    <div className="flex items-center justify-between">
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${TYPE_STYLE[e.type].badge}`}>{TYPE_STYLE[e.type].icon} {e.type}</span>
+                      <span className="text-sm font-bold text-gray-800">{when(e)}</span>
+                    </div>
+                    <div className="flex items-center gap-3 mt-3">
+                      <PersonAvatar person={e.person} size="md" />
+                      <div className="min-w-0">
+                        <p className="font-bold text-gray-900 truncate">{shortName(e.person)}</p>
+                        <p className="text-sm text-gray-600">{e.title}</p>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-xs text-gray-500 capitalize">
+                      {e.date.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric' })} · {formatLunarDate(lunarOf(e.date), false)} ÂL
+                    </p>
+                    {e.venue && <p className="text-xs text-gray-500">Tại: {e.venue.name}</p>}
+                    <Actions e={e} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Agenda by month */}
+          <div className="bg-white rounded-xl border shadow-xs">
+            {months.map(([key, list]) => {
+              const first = list[0].date;
+              return (
+                <section key={key}>
+                  <h3 className="sticky top-14 md:top-16 z-10 bg-white/95 backdrop-blur border-b px-5 py-2 flex items-baseline gap-2">
+                    <span className="font-bold text-gray-800">Tháng {first.getMonth() + 1}/{first.getFullYear()}</span>
+                    <span className="text-sm text-gray-400">{list.length} sự kiện</span>
+                  </h3>
+                  <ul className="divide-y">
+                    {list.map((e) => {
+                      const lunar = lunarOf(e.date);
+                      const d = daysUntil(e.date, today);
+                      return (
+                        <li key={e.key} className={`flex gap-4 px-5 py-3 ${d === 0 ? 'bg-amber-50' : ''}`}>
+                          <div className="w-16 shrink-0 text-center">
+                            <p className="text-[11px] uppercase text-gray-400">{e.date.toLocaleDateString('vi-VN', { weekday: 'short' })}</p>
+                            <p className="text-2xl font-bold text-gray-800 leading-none tabular-nums">{e.date.getDate()}</p>
+                            <p className="text-[11px] text-amber-700 font-serif italic">{lunar.day}/{lunar.month} ÂL</p>
+                          </div>
+                          <PersonAvatar person={e.person} size="md" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm">
+                              <span className={`mr-2 px-1.5 py-0.5 rounded text-[11px] font-semibold ${TYPE_STYLE[e.type].badge}`}>{TYPE_STYLE[e.type].icon} {e.type}</span>
+                              <button onClick={() => onViewPerson(e.person)} className="font-semibold text-gray-900 hover:text-blue-700">{shortName(e.person)}</button>
+                              <span className="text-gray-600"> — {e.title}</span>
+                            </p>
+                            <p className="text-xs text-gray-500 mt-0.5">
+                              {[...e.details, e.venue && `Tại ${e.venue.name}`, e.contact && `Liên hệ: ${e.contact.name}`].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+                          <div className="hidden sm:flex flex-col items-end gap-1 shrink-0">
+                            <span className={`text-xs font-semibold ${d <= 7 ? 'text-red-600' : 'text-gray-500'}`}>{when(e)}</span>
+                            <Actions e={e} compact />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
 };
 
 export default UpcomingEventsView;

@@ -1,9 +1,11 @@
-import { People, Person, Gender } from '../types';
+import { People, Person, Gender, GraveType, Places, PlaceKind, LatLng } from '../types';
 import { getWeddingDate } from './marriage';
+import { isValidLatLng, resolveGraveLocation } from './geo';
 
 /**
  * GEDCOM 5.5.1 export and import. Exported files round-trip: person ids, adoption (PEDI),
- * per-marriage wedding dates, branch (_BRANCH) and photo URL (OBJE/FILE) are preserved.
+ * per-marriage wedding dates, branch (_BRANCH), photo URL (OBJE/FILE) and burial place with
+ * coordinates (BURI/PLAC/MAP) are preserved. Places of worship have no GEDCOM equivalent.
  */
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -48,7 +50,20 @@ interface FamilyRecord {
   weddingDate?: string;
 }
 
-export const exportToGedcom = (people: People): string => {
+const UNNAMED_PLACE = '(chưa đặt tên)';
+const PLOT_PREFIX = 'Vị trí: ';
+
+/** GEDCOM MAP coordinates look like N21.028500 / E105.854200. */
+const formatLatitude = (lat: number) => `${lat >= 0 ? 'N' : 'S'}${Math.abs(lat).toFixed(6)}`;
+const formatLongitude = (lng: number) => `${lng >= 0 ? 'E' : 'W'}${Math.abs(lng).toFixed(6)}`;
+const parseMapCoordinate = (value?: string): number => {
+  const match = value?.trim().match(/^([NSEW])?\s*(-?\d+(?:\.\d+)?)$/i);
+  if (!match) return NaN;
+  const n = Number(match[2]);
+  return /[SW]/i.test(match[1] ?? '') ? -n : n;
+};
+
+export const exportToGedcom = (people: People, places: Places = {}): string => {
   const out: string[] = [
     '0 HEAD',
     '1 SOUR GIA_PHA_APP',
@@ -107,6 +122,23 @@ export const exportToGedcom = (people: People): string => {
     out.push(`1 SEX ${person.gender === Gender.Male ? 'M' : person.gender === Gender.Female ? 'F' : 'U'}`);
     if (person.birthDate) out.push('1 BIRT', `2 DATE ${formatDateForGedcom(person.birthDate)}`);
     if (person.deathDate) out.push('1 DEAT', `2 DATE ${formatDateForGedcom(person.deathDate)}`);
+    if (person.burial) {
+      const place = person.burial.placeId ? places[person.burial.placeId] : undefined;
+      // Only the grave's own coordinates: a cemetery's position would come back as an exact grave.
+      const grave = resolveGraveLocation(person, places);
+      const exactGrave = grave && !grave.approximate ? grave : null;
+      out.push('1 BURI');
+      if (person.burial.reburialDate) out.push(`2 DATE ${formatDateForGedcom(person.burial.reburialDate)}`);
+      const placeName = [place?.name, place?.address].filter(Boolean).join(', ');
+      if (placeName || exactGrave) {
+        // PLAC needs a value for MAP to hang under; UNNAMED_PLACE is skipped again on import.
+        out.push(`2 PLAC ${placeName || UNNAMED_PLACE}`);
+        if (exactGrave) out.push('3 MAP', `4 LATI ${formatLatitude(exactGrave.location.lat)}`, `4 LONG ${formatLongitude(exactGrave.location.lng)}`);
+      }
+      const burialNote = [person.burial.plot && `${PLOT_PREFIX}${person.burial.plot}`, person.burial.graveType, person.burial.notes]
+        .filter(Boolean).join('\n');
+      if (burialNote) out.push(...textLines(2, 'NOTE', burialNote));
+    }
     if (person.branch) out.push(`1 _BRANCH ${person.branch}`);
     if (person.photoUrl) out.push('1 OBJE', `2 FILE ${person.photoUrl}`);
     if (person.bio) out.push(...textLines(1, 'NOTE', person.bio));
@@ -160,6 +192,7 @@ const fullText = (node: GedcomNode): string =>
 
 export interface GedcomImportResult {
   people: People;
+  places: Places;
   rootId: string | null;
   warnings: string[];
 }
@@ -171,6 +204,8 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
   const warnings: string[] = [];
   const idFor = new Map<string, string>();
   const people: People = {};
+  const places: Places = {};
+  const placeIdByName = new Map<string, string>();
 
   records.filter((r) => r.tag === 'INDI' && r.xref).forEach((record) => {
     // Ids exported by this app look like @I123@: keep "123" so re-imports keep the same ids.
@@ -201,6 +236,40 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
       photoUrl: child(child(record, 'OBJE') ?? { tag: '', value: '', children: [] }, 'FILE')?.value || undefined,
       bio: notes.length > 0 ? notes.join('\n') : undefined,
     };
+
+    // Burial: one cemetery Place per distinct PLAC text; MAP coordinates belong to the grave itself.
+    const buri = child(record, 'BURI');
+    if (buri) {
+      const plac = child(buri, 'PLAC');
+      const map = plac && child(plac, 'MAP');
+      const location: LatLng = {
+        lat: parseMapCoordinate(map && child(map, 'LATI')?.value),
+        lng: parseMapCoordinate(map && child(map, 'LONG')?.value),
+      };
+      const placeName = plac?.value.trim() === UNNAMED_PLACE ? undefined : plac?.value.trim();
+      let placeId: string | undefined;
+      if (placeName) {
+        placeId = placeIdByName.get(placeName);
+        if (!placeId) {
+          placeId = `p-ged-${placeIdByName.size + 1}`;
+          placeIdByName.set(placeName, placeId);
+          places[placeId] = { id: placeId, name: placeName, kind: PlaceKind.Cemetery };
+        }
+      }
+      // Notes written by exportToGedcom carry "Vị trí: …" and the grave type on their own lines.
+      const noteLines = children(buri, 'NOTE').map(fullText).join('\n').split('\n').filter(Boolean);
+      const plotLine = noteLines.find((line) => line.startsWith(PLOT_PREFIX));
+      const graveType = (Object.values(GraveType) as string[]).find((type) => noteLines.includes(type)) as GraveType | undefined;
+      const otherNotes = noteLines.filter((line) => line !== plotLine && line !== graveType);
+      people[id].burial = {
+        placeId,
+        location: isValidLatLng(location) ? location : undefined,
+        plot: plotLine?.slice(PLOT_PREFIX.length) || undefined,
+        graveType,
+        reburialDate: parseGedcomDate(child(buri, 'DATE')?.value) ?? undefined,
+        notes: otherNotes.length > 0 ? otherNotes.join('\n') : undefined,
+      };
+    }
   });
 
   // Which children were adopted into which family, from each child's FAMC/PEDI.
@@ -239,7 +308,7 @@ export const importFromGedcom = (content: string): GedcomImportResult => {
     });
   });
 
-  return { people, rootId: pickRootId(people), warnings };
+  return { people, places, rootId: pickRootId(people), warnings };
 };
 
 /** The parentless person with the most descendants: the most likely clan founder. */
