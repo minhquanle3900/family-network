@@ -1,5 +1,6 @@
 import { FamilyTreeData, Gender, LatLng, People, Person, Place } from '../types';
 import { pickRootId } from './relationshipPath';
+import { sameValue } from './changes';
 
 /**
  * Edits of the family tree as pure functions: each returns a new FamilyTreeData and copies
@@ -30,6 +31,9 @@ const syncSpouses = (people: People, id: string, previousSpouseIds: string[]): v
       const date = person.weddingDates[spouseId];
       if (date) weddingDates[id] = date; else delete weddingDates[id];
     }
+    // Leave an unchanged spouse untouched, so the change lists only who really changed.
+    const sameSpouses = spouseIds === spouse.spouseIds || sameValue(spouseIds, spouse.spouseIds ?? []);
+    if (sameSpouses && sameValue(weddingDates, spouse.weddingDates ?? {})) continue;
     people[spouseId] = { ...spouse, spouseIds, weddingDates };
   }
 };
