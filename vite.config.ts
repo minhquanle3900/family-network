@@ -32,6 +32,11 @@ export default defineConfig({
     port: 3000,
     // Localhost only; run `npm run dev -- --host` to expose the dev server on the LAN deliberately.
     host: '127.0.0.1',
+    // Accounts and shared trees: `npm run server:dev` (without it the app works on its own, offline).
+    proxy: { '/api': 'http://127.0.0.1:8787' },
+  },
+  preview: {
+    proxy: { '/api': 'http://127.0.0.1:8787' },
   },
   plugins: [react(), serviceWorker()],
   // Leaflet is only reached through a lazy import; pre-bundle it at startup so opening the
