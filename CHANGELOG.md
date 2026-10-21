@@ -1,5 +1,32 @@
 # Lịch sử thay đổi
 
+## 2.0.0 — 2026-10-21
+
+### Gia phả dùng chung, tài khoản và phân quyền
+
+- Máy chủ trong repo (`server/`, Hono + SQLite có sẵn của Node, không cần dịch vụ ngoài): `npm run
+  server:dev`, `npm run build:all && npm start`, hoặc Docker.
+- Đăng nhập bằng mã/link qua email (tự tạo tài khoản), email + mật khẩu (đăng ký xác nhận bằng mã,
+  quên mật khẩu), Google. Phiên trong cookie httpOnly, mật khẩu băm scrypt, chống CSRF, giới hạn tần suất.
+- Đưa gia phả trên máy lên máy chủ; chuyển qua lại giữa gia phả trên máy và các gia phả trên máy chủ.
+- Vai trò: Quản trị, Biên tập (cả cây), **Biên tập theo chi**, Chỉ xem — máy chủ kiểm từng người trong
+  mỗi thay đổi.
+- **Đề xuất và duyệt**: thay đổi ngoài quyền được gom thành đề xuất, gửi kèm lời nhắn; quản trị viên nhận
+  email, xem so sánh từng trường, duyệt hoặc từ chối kèm lý do; cảnh báo khi đề xuất đã cũ.
+- **Nhật ký** mọi thay đổi (ai, lúc nào, ai duyệt), xem chi tiết và hoàn tác từng thay đổi.
+- Nhiều người sửa cùng lúc: sửa người khác nhau thì gộp, sửa cùng người thì báo xung đột và tải bản
+  mới; thay đổi của người khác hiện lên trong vòng 20 giây.
+- Lời mời qua email hoặc link (một lần, 14 ngày), chọn vai trò và chi.
+- **Link chia sẻ chỉ xem** không cần tài khoản, ẩn số điện thoại, email, địa chỉ nhà và ngày sinh chi
+  tiết của người còn sống; có thời hạn, thu hồi được.
+- Không có máy chủ (GitHub Pages) hay mất mạng: ứng dụng vẫn chạy với gia phả trên máy như trước.
+
+### Khác
+
+- Cần Node.js 22.5 trở lên để phát triển (máy chủ và kiểm thử dùng `node:sqlite`).
+- Service worker không bao giờ trả API từ cache.
+- Lưu một người chưa có vợ/chồng không còn ghi thêm danh sách ngày cưới rỗng.
+
 ## 1.2.0 — 2026-10-20
 
 ### Họ hàng của tôi (định vị quan hệ theo người dùng)

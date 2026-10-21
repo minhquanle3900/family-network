@@ -131,9 +131,10 @@ giỗ), con cái (kèm mã), mộ phần, nơi thờ và tiểu sử. Dâu, rể
 
 ## Dữ liệu và sao lưu
 
-- Gia phả nằm trong trình duyệt đang dùng (IndexedDB), không gửi lên máy chủ nào. **Hãy tải bản sao
-  lưu định kỳ** (nút tải xuống trên thanh trên cùng → *Tải bản sao lưu*); app nhắc khi gia phả có từ 5
-  người mà chưa sao lưu hoặc đã hơn 30 ngày.
+- Gia phả trên máy này nằm trong trình duyệt đang dùng (IndexedDB), không gửi lên máy chủ nào. **Hãy
+  tải bản sao lưu định kỳ** (nút tải xuống trên thanh trên cùng → *Tải bản sao lưu*); app nhắc khi gia
+  phả có từ 5 người mà chưa sao lưu hoặc đã hơn 30 ngày. Gia phả trên máy chủ do máy chủ giữ (xem
+  [Gia phả dùng chung](#gia-phả-dùng-chung--cả-họ-cùng-giữ)); vẫn tải được bản sao lưu bất cứ lúc nào.
 - Mở trên máy khác: tải bản sao lưu ở máy cũ, *Khôi phục từ bản sao lưu* ở máy mới.
 - **Hoàn tác**: nút ↶ trên thanh trên cùng (hoặc Ctrl+Z / ⌘Z khi không gõ chữ) hoàn tác lần lượt tới 30
   thay đổi gần nhất — sửa, thêm, xoá, nhập dữ liệu… Thêm cha/mẹ từ hồ sơ là một thay đổi. Xoá thành
@@ -141,6 +142,47 @@ giỗ), con cái (kèm mã), mộ phần, nơi thờ và tiểu sử. Dâu, rể
 - Dữ liệu hỏng không bao giờ bị xoá: bản gốc được cất riêng và có nút *Tải bản gốc*.
 - **GEDCOM 5.5.1**: xuất/nhập để trao đổi với phần mềm gia phả khác. Tệp do app xuất mang đủ dữ liệu
   của app (danh sách thẻ ở [phat-trien.md](phat-trien.md#gedcom)).
+
+## Gia phả dùng chung — cả họ cùng giữ
+
+Khi ứng dụng chạy kèm máy chủ ([may-chu.md](may-chu.md)), thanh trên cùng có nút **Đăng nhập** (hoặc
+chữ cái đầu tên bạn khi đã đăng nhập). Không đăng nhập vẫn dùng gia phả trên máy này như trước.
+
+- **Đăng nhập**: nhập email để nhận **mã 6 số và link** (lần đầu là tạo tài khoản luôn, không cần nhớ
+  mật khẩu); hoặc **email + mật khẩu** (đăng ký xác nhận bằng mã gửi về email, có *Quên mật khẩu*); hoặc
+  **Google** nếu máy chủ bật. Menu tài khoản có *Tài khoản và mật khẩu…* để đổi tên, đặt/đổi mật khẩu.
+- **Đưa lên máy chủ**: menu tài khoản → *Đưa gia phả trên máy này lên máy chủ…* (hoặc *Tạo gia phả mới
+  trên máy chủ…*). Bạn thành quản trị viên. Bản trên máy vẫn giữ nguyên; menu tài khoản chuyển qua lại
+  giữa *Gia phả trên máy này* và các gia phả trên máy chủ bạn tham gia.
+- **Vai trò** (mục *Thành viên*, quản trị viên đổi được):
+
+  | Vai trò | Được làm |
+  | --- | --- |
+  | Quản trị | Mọi việc; mời, đổi quyền, mời ra; link chia sẻ; khôi phục/nhập thay cả gia phả; xoá gia phả |
+  | Biên tập | Sửa trực tiếp mọi người, mọi địa điểm; duyệt đề xuất |
+  | Biên tập theo chi | Chỉ sửa trực tiếp người thuộc các chi được giao (thêm con, sửa, xoá trong chi); thêm khu mộ, nơi thờ mới |
+  | Chỉ xem | Xem toàn bộ; mọi thay đổi thành đề xuất |
+
+- **Đề xuất và duyệt**: người chỉ xem (hoặc biên tập viên sửa người ngoài chi của mình) vẫn sửa như
+  thường, nhưng thay đổi chỉ hiện trên máy họ và được gom thành **đề xuất chưa gửi** (thanh vàng). Bấm
+  *Xem và gửi đề xuất* để xem lại từng thay đổi, ghi lời nhắn rồi gửi; quản trị viên nhận email. Ở mục
+  *Đề xuất*, người duyệt xem so sánh từng trường (cũ → mới), *Duyệt* hoặc *Từ chối* kèm lý do; người gửi
+  thấy kết quả và có thể rút đề xuất đang chờ. Nếu ai đó đã sửa cùng người sau khi đề xuất được gửi, app
+  cảnh báo và hỏi trước khi ghi đè.
+- **Nhật ký**: mọi thay đổi đã lưu — ai sửa, lúc nào, bản thứ mấy, ai duyệt — xem chi tiết từng trường và
+  **hoàn tác** một thay đổi cũ (nếu chưa ai sửa tiếp những người đó).
+- **Sửa cùng lúc**: thay đổi được lưu lên máy chủ ngay; thay đổi của người khác hiện lên sau tối đa 20
+  giây (hoặc khi quay lại trang). Hai người sửa hai người khác nhau thì cả hai được giữ; sửa đúng người
+  vừa được người khác sửa thì app báo *Người khác vừa sửa…*, tải bản mới nhất để bạn sửa lại. Nút ↶
+  chỉ hoàn tác thay đổi của chính bạn.
+- **Mời người tham gia**: mục *Thành viên* → nhập email (app gửi thư mời) hoặc để trống để lấy **link
+  mời** gửi qua Zalo, Messenger…; chọn vai trò và chi. Link dùng một lần trong 14 ngày; người nhận mở
+  link, đăng nhập (hoặc tạo tài khoản) rồi bấm *Nhận lời mời*.
+- **Link chia sẻ chỉ xem** (quản trị viên, mục *Link chia sẻ*): ai có link đều xem được gia phả mà
+  không cần tài khoản, không có nút sửa. Với người còn sống, link **ẩn số điện thoại, email, địa chỉ nhà
+  và ngày sinh chi tiết** (chỉ còn năm sinh). Đặt thời hạn 7/30/365 ngày hoặc không hết hạn; thu hồi bất
+  cứ lúc nào.
+- **Rời hoặc xoá**: mục *Cài đặt*. Gia phả luôn cần ít nhất một quản trị viên.
 
 ## Dùng như ứng dụng, không cần mạng
 
@@ -150,7 +192,7 @@ app báo *Đã có phiên bản mới* với nút *Tải lại*.
 
 ## Giao diện
 
-Thanh trên cùng gồm các trang, ô tìm người, nút hoàn tác, menu dữ liệu và nút thêm thành viên; trên điện thoại các
+Thanh trên cùng gồm các trang, ô tìm người, nút hoàn tác, menu dữ liệu, tài khoản và nút thêm thành viên; trên điện thoại các
 trang chuyển xuống thanh điều hướng dưới cùng. Mọi hộp thoại dùng chung một khung (giữa màn hình trên
 máy tính, trượt từ dưới lên trên điện thoại; Esc hoặc bấm nền để đóng); xác nhận xoá và thông báo hiển
 thị trong app thay cho hộp thoại của trình duyệt. Dùng được bằng bàn phím: Tab tới thẻ trên cây hoặc dòng

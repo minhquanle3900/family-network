@@ -27,6 +27,17 @@ Cần Node.js 22.5 trở lên (dùng `node:sqlite` có sẵn, không phải buil
 reverse proxy có HTTPS (Caddy, nginx) và đặt `TRUST_PROXY=1` để giới hạn tần suất theo đúng địa chỉ
 người dùng. Khi `APP_URL` là `https://`, cookie phiên chỉ gửi qua HTTPS.
 
+### Docker
+
+```bash
+docker build -t gia-pha:local .
+docker run -d --name gia-pha -p 127.0.0.1:8787:8787 -v gia-pha-data:/data \
+  -e APP_URL=https://gia-pha.example.com -e SMTP_URL=... -e TRUST_PROXY=1 gia-pha:local
+```
+
+Ảnh dựng ứng dụng và máy chủ trong một bước build, chạy bằng người dùng `node`, dữ liệu ở volume
+`/data` (`DB_PATH=/data/gia-pha.db`).
+
 **Sao lưu**: chỉ cần chép tệp `DB_PATH` (và các tệp `-wal`, `-shm` cạnh nó nếu máy chủ đang chạy), hoặc
 dùng `sqlite3 data/gia-pha.db ".backup sao-luu.db"`.
 
@@ -115,6 +126,20 @@ Mọi đường dẫn bắt đầu bằng `/api`; lỗi trả về `{ error, cod
 | GET | `/share/:token` | Gia phả qua link chia sẻ (đã ẩn thông tin riêng tư) |
 | GET, POST | `/families/:id/proposals` | Đề xuất; gửi đề xuất |
 | POST, DELETE | `/families/:id/proposals/:id/approve\|reject`, `…/:id` | Duyệt, từ chối, rút |
+
+## Phía ứng dụng
+
+- `utils/api.ts` gọi API; không có máy chủ (trả về không phải JSON, như trên GitHub Pages) thì app ẩn
+  nút đăng nhập và dùng gia phả trên máy.
+- `utils/remoteTree.ts` giữ ba lớp: bản máy chủ đã xác nhận (`confirmed`, ở `version`), cộng các thay đổi
+  đang gửi (`base`), cộng đề xuất đang viết (`local`, bản hiển thị). Thay đổi được phép thì gửi ngay,
+  từng cái một trên phiên bản mà cái trước tạo ra; thay đổi ngoài quyền (kiểm bằng
+  `utils/permissions.ts`, giống máy chủ) chỉ vào `local`, và đề xuất chính là `diffTrees(base, local)`.
+  Máy chủ từ chối (xung đột, đổi quyền) thì bỏ các thay đổi chưa gửi, tải lại, giữ đề xuất.
+- Nhận thay đổi của người khác: `GET …/changes?since=` mỗi 20 giây khi trang đang mở và khi quay lại
+  trang; thay đổi của người khác được đặt dưới thay đổi của mình.
+- Hoàn tác (↶) trong gia phả chung chỉ đặt lại những người mà thay đổi đó đụng tới, và từ chối nếu người
+  khác đã sửa lại họ.
 
 Mã nguồn: `server/app.ts` (đường dẫn, kiểm tra đầu vào), `server/users.ts` (tài khoản, phiên, mã),
 `server/families.ts` (gia phả, quyền, xung đột, đề xuất, lời mời), `server/db.ts` (SQLite và các bước

@@ -5,16 +5,21 @@ Tài liệu cho người sửa mã và triển khai ứng dụng. Mô tả tính
 
 ## Chạy trên máy
 
-Yêu cầu Node.js 20 trở lên.
+Yêu cầu Node.js 22.5 trở lên (máy chủ và kiểm thử dùng `node:sqlite`).
 
 ```bash
 npm install
-npm run dev        # http://127.0.0.1:3000 (chỉ máy này; thêm `-- --host` để mở cho mạng LAN)
-npm run typecheck  # TypeScript strict
-npm test           # Vitest
-npm run build      # typecheck + build ra dist/
-npm run preview    # xem bản build (có service worker)
+npm run dev          # http://127.0.0.1:3000 (chỉ máy này; thêm `-- --host` để mở cho mạng LAN)
+npm run server:dev   # máy chủ tài khoản / gia phả dùng chung, cổng 8787 (Vite chuyển /api sang)
+npm run typecheck    # TypeScript strict
+npm test             # Vitest (cả máy chủ, trên SQLite trong bộ nhớ)
+npm run build        # typecheck + build ứng dụng ra dist/
+npm run build:all    # cộng máy chủ ra dist-server/; chạy bằng npm start
+npm run preview      # xem bản build (có service worker)
 ```
+
+Không chạy `server:dev` thì app vẫn chạy bình thường với gia phả trên máy (như trên GitHub Pages).
+Máy chủ cần Node.js 22.5 trở lên; xem [may-chu.md](may-chu.md).
 
 Service worker chỉ đăng ký ở bản build, nên `npm run dev` không bị cache cũ làm phiền.
 
@@ -22,8 +27,16 @@ Service worker chỉ đăng ký ở bản build, nên `npm run dev` không bị 
 
 | Đường dẫn | Nội dung |
 | --- | --- |
-| `App.tsx` | Khung trang, thanh trên cùng, chuyển trang, nhập/xuất, các thông báo |
-| `hooks/useFamilyTree.ts` | Trạng thái gia phả: nạp/lưu, thêm/sửa/xoá, hoàn tác xoá, nhắc sao lưu |
+| `AppRoot.tsx` | Chọn gia phả để mở (trên máy, trên máy chủ, link chia sẻ), lời mời; `App` được key theo nguồn nên chuyển nguồn là dựng lại sạch |
+| `App.tsx` | Khung trang, thanh trên cùng, chuyển trang, nhập/xuất, các thông báo, thanh gia phả chung và đề xuất |
+| `hooks/useFamilyTree.ts` | Trạng thái gia phả của một nguồn: nạp/lưu (trình duyệt hoặc máy chủ), thêm/sửa/xoá, hoàn tác, đề xuất chưa gửi, nhắc sao lưu |
+| `hooks/useAuth.tsx` | Có máy chủ không, ai đang đăng nhập, hộp thoại đăng nhập; link đăng nhập/đặt lại mật khẩu trong email |
+| `components/auth/`, `components/family/` | Đăng nhập, menu tài khoản; bảng quản trị gia phả chung (thành viên, lời mời, link chia sẻ, đề xuất, nhật ký), gửi đề xuất, nhận lời mời |
+| `utils/api.ts` | Gọi API máy chủ (header chống CSRF, lỗi có `code`) |
+| `utils/remoteTree.ts` | Gia phả trên máy chủ phía app: gửi lần lượt theo phiên bản, nhận thay đổi của người khác, giữ đề xuất đang viết |
+| `utils/changes.ts`, `utils/permissions.ts` | Định dạng thay đổi theo từng người (`TreeChanges`), quyền theo vai trò và chi, ẩn thông tin riêng tư cho link chia sẻ — dùng chung cho app và máy chủ |
+| `utils/changeDetails.ts` | Diễn giải thay đổi thành chữ (trường cũ → mới) cho đề xuất và nhật ký |
+| `server/` | Máy chủ Hono + SQLite: tài khoản, phiên, gia phả, quyền, đề xuất, nhật ký ([may-chu.md](may-chu.md)) |
 | `components/` | Giao diện: cây (`ReactFlowFamilyTree`, `FamilyNode`), danh sách, sự kiện, dòng thời gian, thống kê, hồ sơ, form, `DateInput`, `WelcomeScreen` |
 | `components/map/` | Bản đồ (Leaflet, tải khi mở tab), chọn tọa độ, form địa điểm, mộ phần/thờ tự, nhà ở |
 | `components/ui/` | Khung hộp thoại dùng chung, xác nhận và thông báo |
@@ -44,7 +57,7 @@ Service worker chỉ đăng ký ở bản build, nên `npm run dev` không bị 
 | `utils/connectors.ts` | Đường nối của cây (một lớp SVG) |
 | `utils/pwa.ts`, `pwa/service-worker.js` | Đăng ký service worker, chạy offline, báo bản mới |
 | `utils/sampleData.ts`, `utils/sampleBurials.ts` | Gia phả mẫu, mộ phần và nơi thờ mẫu |
-| `tests/` | Kiểm thử Vitest cho `utils/` |
+| `tests/` | Kiểm thử Vitest cho `utils/` và máy chủ (`server.test.ts`) |
 
 ## Dữ liệu
 
@@ -76,7 +89,10 @@ bị ghi đè: app báo lỗi và ngừng lưu.
 - Dữ liệu `localStorage` của bản cũ được chép sang IndexedDB, đọc lại khớp mới xoá bản cũ.
 - Bản không đọc được được cất ở khóa `familyTreeData.unreadable-<thời điểm>`; không cất được thì
   ngừng lưu.
-- "Tôi là ai" (`familyTreeData.me`) là tuỳ chọn của từng máy, không nằm trong dữ liệu gia phả.
+- "Tôi là ai" (`familyTreeData.me`, và `familyTreeData.me.family.<id>` cho từng gia phả trên máy chủ)
+  là tuỳ chọn của từng máy, không nằm trong dữ liệu gia phả.
+- Gia phả mở lần trước: `familyTreeData.source` (`family:<id>`; không có là gia phả trên máy).
+- Gia phả trên máy chủ không lưu vào IndexedDB: app luôn tải bản mới nhất từ máy chủ.
 - Ngày sao lưu gần nhất và lần hoãn nhắc sao lưu nằm ở `localStorage`
   (`familyTreeData.lastBackupAt`, `familyTreeData.backupReminderSnoozedUntil`).
 
@@ -115,13 +131,18 @@ App được đo với gia phả 1.500 và 3.000 người (bản build): mở tr
 ## Kiểm thử
 
 - `npm test` chạy Vitest cho mọi hàm trong `utils/` (lịch âm 1900–2099, xưng hô, ngày tháng, GEDCOM,
-  lưu trữ và nâng cấp dữ liệu, thao tác trên cây, tọa độ, bố cục cây).
+  lưu trữ và nâng cấp dữ liệu, thao tác trên cây, tọa độ, bố cục cây, quyền, đồng bộ với máy chủ) và
+  cho API máy chủ (`tests/server.test.ts`: đăng nhập, quyền theo chi, xung đột, đề xuất, lời mời, link
+  chia sẻ — gọi `app.request()` trên SQLite trong bộ nhớ, có đồng hồ giả).
 - Giao diện chưa có kiểm thử tự động trong repo. Trước khi phát hành nên tự thử trên trình duyệt:
   màn hình bắt đầu và gia phả mẫu; thêm người với ngày thiếu, đã mất, ngày giỗ âm; xoá rồi hoàn tác;
   sao lưu → khôi phục; xuất → nhập GEDCOM; tải ảnh cây; điện thoại (390 px) và máy tính 1024–1366 px;
   tắt mạng rồi tải lại bản build.
 
 ## Triển khai
+
+Có hai cách: chỉ ứng dụng (trang tĩnh, gia phả nằm trong trình duyệt), hoặc ứng dụng kèm máy chủ để cả
+họ dùng chung — chạy `npm start` hoặc Docker, xem [may-chu.md](may-chu.md).
 
 `dist/` là trang tĩnh với đường dẫn tương đối (`base: './'`), chạy được ở gốc tên miền hoặc trong thư
 mục con, trên bất kỳ static host nào (GitHub Pages, Netlify, Cloudflare Pages…).
