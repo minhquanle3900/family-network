@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useReadOnly } from './family/access';
 import { Gender, Person } from '../types';
 import PersonAvatar from './PersonAvatar';
 import PencilIcon from './icons/PencilIcon';
@@ -45,6 +46,7 @@ const KIN_ORDER = KIN_GROUPS.map((g) => g.key);
 const givenName = (p: Person) => fold(shortName(p).split(/\s+/).pop());
 
 const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEdit, onDelete, roles, generations, meId, kinship }) => {
+  const readOnly = useReadOnly();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<Status>('all');
   const [branch, setBranch] = useState('');
@@ -169,12 +171,12 @@ const ListView: React.FC<ListViewProps> = ({ peopleList, getPerson, onView, onEd
     </div>
   );
 
-  const RowActions: React.FC<{ p: Person }> = ({ p }) => (
+  const RowActions: React.FC<{ p: Person }> = ({ p }) => (readOnly ? null : (
     <div className="flex items-center justify-end gap-1">
       <button onClick={(e) => { e.stopPropagation(); onEdit(p); }} className="p-2 rounded-lg text-gray-500 hover:text-blue-700 hover:bg-blue-50" title="Chỉnh sửa" aria-label={`Sửa ${p.name}`}><PencilIcon className="w-4 h-4" /></button>
       <button onClick={(e) => { e.stopPropagation(); onDelete(p.id); }} className="p-2 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50" title="Xóa" aria-label={`Xóa ${p.name}`}><TrashIcon className="w-4 h-4" /></button>
     </div>
-  );
+  ));
 
   const ParentLinks: React.FC<{ p: Person }> = ({ p }) => {
     const parents = [getPerson(p.fatherId), getPerson(p.motherId)].filter((x): x is Person => !!x);

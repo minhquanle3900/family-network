@@ -1,9 +1,9 @@
-
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+import AppRoot from './AppRoot';
 import './index.css';
 import { DialogProvider } from './components/ui/DialogProvider';
+import { AuthProvider } from './hooks/useAuth';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -14,7 +14,9 @@ const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     <DialogProvider>
-      <App />
+      <AuthProvider>
+        <AppRoot />
+      </AuthProvider>
     </DialogProvider>
   </React.StrictMode>
 );

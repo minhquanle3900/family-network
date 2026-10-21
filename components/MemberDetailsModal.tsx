@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useReadOnly } from './family/access';
 import { Gender, People, Person, Places } from '../types';
 import XIcon from './icons/XIcon';
 import Modal from './ui/Modal';
@@ -82,10 +83,18 @@ const Fact: React.FC<{ label: string; value?: React.ReactNode; hint?: React.Reac
     </div>
   ) : null;
 
+/** "Nothing yet — click to add" in a profile; plain text where the tree cannot be edited (share link). */
+const AddHint: React.FC<{ onClick: () => void; className: string; children: React.ReactNode }> = ({ onClick, className, children }) => (
+  useReadOnly()
+    ? <p className="text-sm text-gray-400 italic">Chưa có thông tin.</p>
+    : <button onClick={onClick} className={className}>{children}</button>
+);
+
 const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
   isOpen, onClose, person, people, places, rootId, getPerson, findRelationship, meId, kinship, onSetMe,
   onEdit, onAddChild, onAddParent, onAddSpouse, onSetRoot, onShowOnMap, onMarkGrave, onHighlightPath, roles, initialTab = 'overview', initialRelationTargetId,
 }) => {
+  const readOnly = useReadOnly();
   // The modal can walk through relatives; `history` holds the people visited before.
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
@@ -229,13 +238,13 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
             </div>
           </div>
           <div className="flex gap-2 mt-4 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
-            <button className={`${actionBtn} bg-white! text-gray-900! ring-0!`} onClick={() => onEdit(current)}>✎ Sửa</button>
-            <button className={actionBtn} onClick={addChild}>＋ Thêm con</button>
+            {!readOnly && <button className={`${actionBtn} bg-white! text-gray-900! ring-0!`} onClick={() => onEdit(current)}>✎ Sửa</button>}
+            {!readOnly && <button className={actionBtn} onClick={addChild}>＋ Thêm con</button>}
             <button className={actionBtn} onClick={() => { onSetRoot(current.id); onClose(); }}>⑂ Xem nhánh</button>
             <button className={actionBtn} onClick={() => setTab('relation')}>⇄ Quan hệ với…</button>
             {onSetMe && !isMe && <button className={actionBtn} onClick={() => onSetMe(current.id)} title="Chọn người này là bạn: app sẽ cho biết bạn gọi từng người là gì">★ Đây là tôi</button>}
             {grave && <button className={actionBtn} onClick={() => onShowOnMap(current)}>⌖ Mộ trên bản đồ</button>}
-            {deceased && !grave && <button className={actionBtn} onClick={() => onMarkGrave(current)}>⌖ Đánh dấu mộ trên bản đồ</button>}
+            {deceased && !grave && !readOnly && <button className={actionBtn} onClick={() => onMarkGrave(current)}>⌖ Đánh dấu mộ trên bản đồ</button>}
           </div>
         </div>
 
@@ -297,9 +306,9 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                 {current.bio ? (
                   <blockquote className="border-l-4 border-blue-200 bg-blue-50/40 rounded-r-xl px-4 py-3 text-gray-700 whitespace-pre-wrap">{current.bio}</blockquote>
                 ) : (
-                  <button onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
+                  <AddHint onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
                     Chưa có tiểu sử — bấm để viết về {current.name}
-                  </button>
+                  </AddHint>
                 )}
               </Section>
 
@@ -325,10 +334,10 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                 <div className="grid sm:grid-cols-2 gap-2">
                   {family.parents.map(({ p, label }) => <RelativeCard key={p.id + label} p={p} label={label} />)}
                   {/* Building the tree upwards: missing parents can be added right here. */}
-                  {!current.fatherId && (
+                  {!current.fatherId && !readOnly && (
                     <button onClick={() => onAddParent(current, 'father')} className="rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-blue-400 hover:text-blue-700">＋ Thêm cha</button>
                   )}
-                  {!current.motherId && (
+                  {!current.motherId && !readOnly && (
                     <button onClick={() => onAddParent(current, 'mother')} className="rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-pink-400 hover:text-pink-700">＋ Thêm mẹ</button>
                   )}
                 </div>
@@ -339,9 +348,11 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                     const wedding = getWeddingDate(current, s);
                     return <RelativeCard key={s.id} p={s} label={s.gender === Gender.Female ? 'Vợ' : s.gender === Gender.Male ? 'Chồng' : 'Vợ/Chồng'} extra={wedding ? `cưới ${formatDate(wedding)}` : undefined} />;
                   })}
-                  <button onClick={() => onAddSpouse(current)} className="rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-rose-400 hover:text-rose-700">
-                    ＋ Thêm {current.gender === Gender.Female ? 'chồng' : current.gender === Gender.Male ? 'vợ' : 'vợ/chồng'}
-                  </button>
+                  {!readOnly && (
+                    <button onClick={() => onAddSpouse(current)} className="rounded-xl border border-dashed border-gray-300 px-3 py-3 text-sm font-semibold text-gray-500 hover:border-rose-400 hover:text-rose-700">
+                      ＋ Thêm {current.gender === Gender.Female ? 'chồng' : current.gender === Gender.Male ? 'vợ' : 'vợ/chồng'}
+                    </button>
+                  )}
                 </div>
               </Section>
               {family.siblings.length > 0 && (
@@ -403,12 +414,12 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                     {grave && (
                       <div className="flex flex-wrap gap-2 pt-2">
                         <button onClick={() => onShowOnMap(current)} className="px-3 py-1.5 text-sm font-semibold rounded-lg bg-white border hover:bg-gray-100">Xem trên bản đồ</button>
-                        <button onClick={() => onMarkGrave(current)} className="px-3 py-1.5 text-sm font-semibold rounded-lg bg-white border hover:bg-gray-100">{grave.approximate ? 'Đánh dấu vị trí chính xác' : 'Đánh dấu lại vị trí'}</button>
+                        {!readOnly && <button onClick={() => onMarkGrave(current)} className="px-3 py-1.5 text-sm font-semibold rounded-lg bg-white border hover:bg-gray-100">{grave.approximate ? 'Đánh dấu vị trí chính xác' : 'Đánh dấu lại vị trí'}</button>}
                         <a href={directionsUrl(grave.location)} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700">Chỉ đường đến mộ</a>
                       </div>
                     )}
                   </div>
-                ) : (
+                ) : readOnly ? <p className="text-sm text-gray-400 italic">Chưa có thông tin.</p> : (
                   <div className="grid sm:grid-cols-2 gap-2">
                     <button onClick={() => onMarkGrave(current)} className="rounded-xl border border-dashed border-blue-300 bg-blue-50/50 px-4 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-50">⌖ Đánh dấu vị trí mộ trên bản đồ</button>
                     <button onClick={() => onEdit(current)} className="rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">Nhập thông tin mộ phần chi tiết</button>
@@ -427,7 +438,7 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                     )}
                   </div>
                 ) : (
-                  <button onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">Chưa có thông tin thờ tự — bấm để thêm</button>
+                  <AddHint onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">Chưa có thông tin thờ tự — bấm để thêm</AddHint>
                 )}
               </Section>
             </>
@@ -483,9 +494,9 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                     )}
                   </div>
                 ) : (
-                  <button onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
+                  <AddHint onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
                     Chưa có số điện thoại, Zalo, Facebook… — bấm để thêm
-                  </button>
+                  </AddHint>
                 )}
               </Section>
 
@@ -513,9 +524,9 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <button onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
+                  <AddHint onClick={() => onEdit(current)} className="w-full rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
                     {deceased ? 'Có thể ghi quê quán hoặc nơi ở cũ — bấm để thêm' : 'Chưa có địa chỉ nhà — bấm để thêm'}
-                  </button>
+                  </AddHint>
                 )}
               </Section>
             </>

@@ -57,6 +57,13 @@ export const touchedKeys = (changes: TreeChanges): string[] => [
   ...('rootId' in changes ? ['root'] : []),
 ];
 
+/** The values `changes` replace in `data` (null for what did not exist yet), to show or undo them. */
+export const valuesBefore = (data: FamilyTreeData, changes: TreeChanges): TreeChanges => ({
+  people: Object.fromEntries(Object.keys(changes.people).map((id) => [id, data.people[id] ?? null])),
+  places: Object.fromEntries(Object.keys(changes.places).map((id) => [id, data.places[id] ?? null])),
+  ...('rootId' in changes ? { rootId: data.rootId } : {}),
+});
+
 export const applyChanges = (data: FamilyTreeData, changes: TreeChanges): FamilyTreeData => {
   const people = { ...data.people };
   Object.entries(changes.people).forEach(([id, person]) => { if (person) people[id] = person; else delete people[id]; });

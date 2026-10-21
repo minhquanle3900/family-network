@@ -4,7 +4,8 @@
  *
  * - Pages: network first, so a new deploy shows up on the next load; the cached app offline.
  * - Built files (hashed names, never change): cache first.
- * - Other origins (map tiles, sample photos) are left to the browser: they need the Internet.
+ * - Other origins (map tiles, sample photos) and the server API are left to the browser: they
+ *   need the Internet, and API answers must never come from a cache.
  * A new version waits until the page asks it to take over ("Tải lại" in the update notice).
  */
 /* global PRECACHE, VERSION */
@@ -29,7 +30,8 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.includes('/api/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () => (await caches.match('index.html')) ?? (await caches.match('./')) ?? Response.error()));

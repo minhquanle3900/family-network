@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
-import { useFamilyTree } from './hooks/useFamilyTree';
+import { TreeSource, useFamilyTree } from './hooks/useFamilyTree';
 import { useDialogs } from './components/ui/DialogProvider';
 import { Gender, Person } from './types';
 import MemberFormModal from './components/MemberFormModal';
@@ -33,9 +33,18 @@ import { useMe } from './hooks/useMe';
 import { computeKinship } from './utils/kinship';
 import { lifeYears } from './utils/dates';
 import { registerServiceWorker } from './utils/pwa';
+import AccountMenu from './components/auth/AccountMenu';
+import type { FamilyTab } from './components/family/FamilyPanel';
+import { ReadOnlyContext } from './components/family/access';
+import { useAuth } from './hooks/useAuth';
+import { summarizeChanges } from './utils/changes';
+import { describeMembership } from './utils/permissions';
 
 // Leaflet is loaded only when the map view is opened.
 const MapView = lazy(() => import('./components/map/MapView'));
+// Only members of a family on the server need these.
+const FamilyPanel = lazy(() => import('./components/family/FamilyPanel'));
+const ProposalDialog = lazy(() => import('./components/family/ProposalDialog'));
 
 type ViewMode = 'tree' | 'kin' | 'list' | 'events' | 'timeline' | 'dashboard' | 'map';
 
@@ -49,18 +58,43 @@ const NAV_ITEMS: { mode: ViewMode; label: string; shortLabel: string; Icon: Reac
   { mode: 'dashboard', label: 'Thống kê', shortLabel: 'Thống kê', Icon: ChartBarIcon },
 ];
 
-const App: React.FC = () => {
+interface AppProps {
+  /** The tree to show: this browser's (default), a family on the server, or a share link. */
+  source?: TreeSource;
+  /** Changes whenever the source is opened again, so this browser's copy is read afresh. */
+  loadKey?: string;
+  onSwitchSource?: (source: TreeSource) => void;
+  /** Opens the family panel at this tab once loaded (link in a proposal email). */
+  initialPanelTab?: FamilyTab | null;
+}
+
+const LOCAL: TreeSource = { kind: 'local' };
+
+const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitchSource = () => {}, initialPanelTab = null }) => {
   const {
-    people, places, placeList, rootId, peopleList, isSample, isLoading,
+    people, places, placeList, rootId, peopleList, isSample, isLoading, loadError,
     addPerson, updatePerson, deletePerson, getPerson, getBranchFounders, findRelationship,
     addPlace, updatePlace, deletePlace, setGraveLocation, loadSampleBurials,
-    replaceData, loadSampleData, startEmpty,
+    replaceData, loadSampleData, startEmpty, canReplace,
     undo, canUndo, undoLabel,
     storageError, storageNotice, dismissStorageNotice, readStoredCopy,
     lastBackupAt, markBackedUp, backupReminder, snoozeBackup,
-  } = useFamilyTree();
+    remoteInfo, draft, draftBase, submitDraft, discardDraft, syncNow, renameRemote, shareInfo,
+  } = useFamilyTree(source, loadKey);
 
+  const auth = useAuth();
   const { confirm, notify } = useDialogs();
+  const readOnly = source.kind === 'share';
+  /** Open tab of the family panel (members, proposals, history…), null when closed. */
+  const [panelTab, setPanelTab] = useState<FamilyTab | null>(null);
+  const [isProposalOpen, setIsProposalOpen] = useState(false);
+  const panelOpened = useRef(false);
+  useEffect(() => {
+    if (remoteInfo && initialPanelTab && !panelOpened.current) {
+      panelOpened.current = true;
+      setPanelTab(initialPanelTab);
+    }
+  }, [remoteInfo, initialPanelTab]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   /** Tab and second person for the profile modal when it opens from the relationship finder. */
@@ -104,7 +138,7 @@ const App: React.FC = () => {
   const rootPerson = getPerson(rootId ?? undefined);
 
   // "Me": who uses this browser, and everyone placed relative to them (xưng hô, side, distance).
-  const { meId, setMe, promptDismissed, dismissPrompt } = useMe(people);
+  const { meId, setMe, promptDismissed, dismissPrompt } = useMe(people, source.kind === 'remote' ? `family.${source.familyId}` : source.kind === 'share' ? 'share' : undefined);
   const kinship = useMemo(() => (meId ? computeKinship(people, meId) : null), [people, meId]);
 
   useEffect(() => {
@@ -433,7 +467,9 @@ const App: React.FC = () => {
         title: `Nhập ${count} thành viên từ "${file.name}"?`,
         message: isSample
           ? `Gia phả mẫu (${peopleList.length} thành viên) sẽ được thay bằng dữ liệu trong tệp.`
-          : `Toàn bộ dữ liệu hiện tại (${peopleList.length} thành viên) sẽ bị thay thế. Nên tải bản sao lưu trước khi tiếp tục.`,
+          : source.kind === 'remote'
+            ? `Toàn bộ gia phả trên máy chủ (${peopleList.length} thành viên) sẽ bị thay thế cho mọi thành viên. Việc này được ghi vào nhật ký và hoàn tác được ở đó.`
+            : `Toàn bộ dữ liệu hiện tại (${peopleList.length} thành viên) sẽ bị thay thế. Nên tải bản sao lưu trước khi tiếp tục.`,
         confirmText: 'Thay thế dữ liệu',
         tone: 'danger',
       });
@@ -448,7 +484,7 @@ const App: React.FC = () => {
       console.error('Import failed:', error);
       notify({ message: 'Không thể nhập tệp', detail: error instanceof Error ? error.message : String(error), tone: 'error' });
     }
-  }, [peopleList.length, isSample, replaceData, handleCloseModals, confirm, notify]);
+  }, [peopleList.length, isSample, replaceData, handleCloseModals, confirm, notify, source.kind]);
 
   /** Switches page; leaving the tree also ends the "pick two people" relationship mode. */
   const goToView = (mode: ViewMode) => {
@@ -473,6 +509,7 @@ const App: React.FC = () => {
 
 
   return (
+    <ReadOnlyContext.Provider value={readOnly}>
     <div className="min-h-screen bg-gray-100 text-gray-800 font-sans">
       {/* Top bar: brand, sections, search, data menu, add. */}
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-gray-200">
@@ -514,7 +551,7 @@ const App: React.FC = () => {
               placeholder="Tìm người…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-36 sm:w-48 focus:w-64 md:focus:w-72 pl-9 pr-3 py-2 text-sm rounded-xl bg-gray-100 border border-transparent focus:bg-white focus:border-blue-400 focus:outline-hidden focus:ring-3 focus:ring-blue-300/40 transition-all"
+              className="w-28 sm:w-48 focus:w-56 sm:focus:w-64 md:focus:w-72 pl-9 pr-3 py-2 text-sm rounded-xl bg-gray-100 border border-transparent focus:bg-white focus:border-blue-400 focus:outline-hidden focus:ring-3 focus:ring-blue-300/40 transition-all"
               aria-label="Tìm thành viên"
             />
             {searchQuery && (
@@ -549,7 +586,7 @@ const App: React.FC = () => {
           <button
             onClick={handleUndo}
             disabled={!canUndo}
-            className="p-2.5 rounded-xl text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition"
+            className="p-2 md:p-2.5 rounded-xl text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition"
             title={undoLabel ? `Hoàn tác: ${undoLabel} (Ctrl+Z)` : 'Chưa có thay đổi để hoàn tác'}
             aria-label={undoLabel ? `Hoàn tác: ${undoLabel}` : 'Hoàn tác'}
           >
@@ -559,7 +596,7 @@ const App: React.FC = () => {
           <div className="relative" ref={dataMenuRef}>
             <button
               onClick={() => setIsDataMenuOpen(prev => !prev)}
-              className={`p-2.5 rounded-xl transition ${isDataMenuOpen ? 'bg-gray-200 text-gray-900' : 'text-gray-600 hover:bg-gray-100'}`}
+              className={`p-2 md:p-2.5 rounded-xl transition ${isDataMenuOpen ? 'bg-gray-200 text-gray-900' : 'text-gray-600 hover:bg-gray-100'}`}
               title="Sao lưu, khôi phục, nhập/xuất dữ liệu"
               aria-label="Dữ liệu"
               aria-haspopup="menu"
@@ -576,10 +613,12 @@ const App: React.FC = () => {
                     Tệp .json chứa toàn bộ gia phả · {lastBackupAt ? `lần gần nhất ${lastBackupAt.toLocaleDateString('vi-VN')}` : 'chưa sao lưu lần nào'}
                   </span>
                 </button>
-                <button role="menuitem" onClick={() => handleChooseImport('json')} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
-                  <span className="block font-semibold text-gray-800">Khôi phục từ bản sao lưu…</span>
-                  <span className="block text-xs text-gray-500">Thay thế dữ liệu hiện tại</span>
-                </button>
+                {canReplace && (
+                  <button role="menuitem" onClick={() => handleChooseImport('json')} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
+                    <span className="block font-semibold text-gray-800">Khôi phục từ bản sao lưu…</span>
+                    <span className="block text-xs text-gray-500">{source.kind === 'remote' ? 'Thay cả gia phả trên máy chủ (quản trị viên)' : 'Thay thế dữ liệu hiện tại'}</span>
+                  </button>
+                )}
                 <p className="px-3 pt-3 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide border-t mt-1">In ấn</p>
                 <button role="menuitem" onClick={handlePrintBook} className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-gray-100">
                   <span className="block font-semibold text-gray-800">In sổ gia phả…</span>
@@ -587,20 +626,31 @@ const App: React.FC = () => {
                 </button>
                 <p className="px-3 pt-3 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide border-t mt-1">GEDCOM · phần mềm gia phả khác</p>
                 <button role="menuitem" onClick={handleExportGedcom} className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold text-gray-800 hover:bg-gray-100">Xuất tệp GEDCOM (.ged)</button>
-                <button role="menuitem" onClick={() => handleChooseImport('gedcom')} className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold text-gray-800 hover:bg-gray-100">Nhập từ tệp GEDCOM…</button>
+                {canReplace && <button role="menuitem" onClick={() => handleChooseImport('gedcom')} className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold text-gray-800 hover:bg-gray-100">Nhập từ tệp GEDCOM…</button>}
               </div>
             )}
             <input ref={importInputRef} type="file" className="hidden" onChange={handleImportFile} aria-hidden="true" tabIndex={-1} />
           </div>
 
-          <button
-            onClick={handleOpenAddForm}
-            className="bg-blue-600 text-white font-semibold p-2.5 lg:px-4 lg:py-2 rounded-xl shadow-sm hover:bg-blue-700 transition flex items-center gap-1.5 whitespace-nowrap"
-            title="Thêm thành viên"
-          >
-            <PlusIcon className="w-5 h-5" />
-            <span className="hidden lg:inline text-sm">Thêm thành viên</span>
-          </button>
+          {auth.status === 'ready' && (
+            <AccountMenu
+              source={source}
+              onSwitchSource={onSwitchSource}
+              localData={source.kind === 'local' ? { people, places, rootId, isSample } : null}
+              suggestedName={rootPerson ? `Gia phả dòng họ ${rootPerson.name}` : 'Gia phả dòng họ'}
+            />
+          )}
+
+          {!readOnly && (
+            <button
+              onClick={handleOpenAddForm}
+              className="bg-blue-600 text-white font-semibold p-2 md:p-2.5 lg:px-4 lg:py-2 rounded-xl shadow-sm hover:bg-blue-700 transition flex items-center gap-1.5 whitespace-nowrap"
+              title="Thêm thành viên"
+            >
+              <PlusIcon className="w-5 h-5" />
+              <span className="hidden lg:inline text-sm">Thêm thành viên</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -631,6 +681,47 @@ const App: React.FC = () => {
                 {peopleList.length} thành viên · {generationCount} đời{branchFounders.length > 0 && ` · ${branchFounders.length} chi`}
               </p>
             </header>
+          )}
+
+          {remoteInfo && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 text-sky-900 border border-sky-200 font-semibold max-w-full">
+                <span aria-hidden="true">☁</span>
+                <span className="truncate">{remoteInfo.name}</span>
+                <span className="font-normal text-sky-700 whitespace-nowrap">· {describeMembership(remoteInfo.membership)}</span>
+              </span>
+              <button onClick={() => setPanelTab('members')} className="px-2.5 py-1 rounded-full border bg-white hover:bg-gray-50 font-semibold text-gray-700">Thành viên</button>
+              <button onClick={() => setPanelTab('proposals')} className="px-2.5 py-1 rounded-full border bg-white hover:bg-gray-50 font-semibold text-gray-700">
+                Đề xuất
+                {remoteInfo.pendingProposals > 0 && remoteInfo.membership.role !== 'viewer' && <span className="ml-1.5 px-1.5 rounded-full bg-amber-500 text-white text-xs">{remoteInfo.pendingProposals}</span>}
+              </button>
+              <button onClick={() => setPanelTab('history')} className="px-2.5 py-1 rounded-full border bg-white hover:bg-gray-50 font-semibold text-gray-700">Nhật ký</button>
+              {remoteInfo.membership.role === 'viewer' && <span className="text-xs text-gray-500">Bạn có quyền xem; thay đổi sẽ được gửi thành đề xuất để duyệt.</span>}
+            </div>
+          )}
+
+          {shareInfo && (
+              <div className="mb-4 bg-sky-50 border border-sky-200 text-sky-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p><b>Đang xem "{shareInfo.name}" qua link chia sẻ.</b> Chỉ xem được; số điện thoại, địa chỉ và ngày sinh chi tiết của người còn sống được ẩn.</p>
+                  <button onClick={() => onSwitchSource({ kind: 'local' })} className="bg-white border border-sky-300 hover:bg-sky-100 font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Mở gia phả của tôi</button>
+              </div>
+          )}
+
+          {draft && draftBase && (
+              <div className="mb-4 bg-amber-50 border border-amber-300 text-amber-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="status">
+                  <p><b>Đề xuất chưa gửi:</b> {summarizeChanges(draftBase, draft)}. Những thay đổi này mới chỉ hiện trên máy bạn, cho tới khi được duyệt.</p>
+                  <div className="flex gap-2 shrink-0">
+                    <button onClick={() => setIsProposalOpen(true)} className="bg-amber-600 hover:bg-amber-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Xem và gửi đề xuất</button>
+                    <button
+                      onClick={async () => {
+                        if (await confirm({ title: 'Bỏ các thay đổi chưa gửi?', message: 'Những thay đổi trong đề xuất sẽ mất.', confirmText: 'Bỏ thay đổi', tone: 'danger' })) discardDraft();
+                      }}
+                      className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5 whitespace-nowrap"
+                    >
+                      Bỏ
+                    </button>
+                  </div>
+              </div>
           )}
 
           {storageNotice && (
@@ -735,14 +826,35 @@ const App: React.FC = () => {
           )}
 
           <main className="w-full">
-              {isLoading ? (
+              {loadError ? (
+                  <div className="max-w-lg mx-auto my-16 bg-white border rounded-2xl shadow-sm p-6 text-center space-y-4" role="alert">
+                      <p className="text-lg font-bold text-gray-900">
+                        {loadError.code === 'unauthenticated' ? 'Hãy đăng nhập để mở gia phả này'
+                          : loadError.code === 'not_found' ? (source.kind === 'share' ? 'Link chia sẻ không còn dùng được' : 'Không mở được gia phả này')
+                            : 'Không mở được gia phả'}
+                      </p>
+                      <p className="text-sm text-gray-600">
+                        {loadError.code === 'not_found' && source.kind === 'remote' ? 'Có thể bạn không còn là thành viên, hoặc gia phả đã bị xoá.' : loadError.message}
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {loadError.code === 'unauthenticated' && auth.status === 'ready' && (
+                          <button onClick={() => auth.openSignIn()} className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Đăng nhập</button>
+                        )}
+                        {loadError.code !== 'unauthenticated' && loadError.code !== 'not_found' && (
+                          <button onClick={() => onSwitchSource(source)} className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Thử lại</button>
+                        )}
+                        <button onClick={() => onSwitchSource({ kind: 'local' })} className="bg-white border hover:bg-gray-50 font-bold py-2 px-4 rounded-lg">Mở gia phả trên máy này</button>
+                      </div>
+                  </div>
+              ) : isLoading ? (
                   <div className="py-24 text-center text-gray-500" role="status">Đang mở gia phả…</div>
               ) : peopleList.length === 0 ? (
                   <WelcomeScreen
                       onCreate={handleOpenAddForm}
-                      onRestore={() => handleChooseImport('json')}
-                      onImportGedcom={() => handleChooseImport('gedcom')}
-                      onLoadSample={loadSampleData}
+                      onRestore={canReplace ? () => handleChooseImport('json') : undefined}
+                      onImportGedcom={canReplace ? () => handleChooseImport('gedcom') : undefined}
+                      onLoadSample={canReplace ? loadSampleData : undefined}
+                      onServer={source.kind === 'remote'}
                   />
               ) : <>
               {viewMode === 'tree' && (
@@ -901,7 +1013,34 @@ const App: React.FC = () => {
         kinship={kinship}
         onSetMe={setMe}
       />
+
+      <Suspense fallback={null}>
+      {remoteInfo && panelTab && (
+        <FamilyPanel
+          open
+          onClose={() => setPanelTab(null)}
+          info={remoteInfo}
+          data={{ people, places, rootId }}
+          initialTab={panelTab}
+          onSynced={syncNow}
+          onRenamed={renameRemote}
+          onLeft={() => { setPanelTab(null); onSwitchSource({ kind: 'local' }); }}
+        />
+      )}
+
+      {draft && draftBase && (
+        <ProposalDialog
+          open={isProposalOpen}
+          draft={draft}
+          base={draftBase}
+          onSubmit={submitDraft}
+          onDiscard={discardDraft}
+          onClose={() => setIsProposalOpen(false)}
+        />
+      )}
+      </Suspense>
     </div>
+    </ReadOnlyContext.Provider>
   );
 };
 

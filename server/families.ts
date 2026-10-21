@@ -1,6 +1,6 @@
 import { FamilyTreeData, Person, Place } from '../types';
 import { validatePeople, validatePlaces } from '../utils/backup';
-import { applyChanges, diffTrees, isEmptyChanges, summarizeChanges, touchedKeys, TreeChanges } from '../utils/changes';
+import { applyChanges, diffTrees, isEmptyChanges, summarizeChanges, touchedKeys, TreeChanges, valuesBefore } from '../utils/changes';
 import { checkChanges, Membership, Role } from '../utils/permissions';
 import { pickRootId } from '../utils/relationshipPath';
 import { migrateData, withSchemaVersion } from '../utils/schema';
@@ -211,13 +211,6 @@ export const deleteFamily = (db: Db, familyId: string) => {
 const touchedSince = (db: Db, familyId: string, version: number): Set<string> =>
   new Set(all<{ keys: string }>(db, 'SELECT keys FROM changes WHERE family_id = ? AND version > ?', familyId, version)
     .flatMap((r) => JSON.parse(r.keys) as string[]));
-
-/** The values `changes` replace, as found in `data` (null for what did not exist). */
-const valuesBefore = (data: FamilyTreeData, changes: TreeChanges): TreeChanges => ({
-  people: Object.fromEntries(Object.keys(changes.people).map((id) => [id, data.people[id] ?? null])),
-  places: Object.fromEntries(Object.keys(changes.places).map((id) => [id, data.places[id] ?? null])),
-  ...('rootId' in changes ? { rootId: data.rootId } : {}),
-});
 
 /** References from people and places to people and places that are not in the tree. */
 const brokenRefs = (data: FamilyTreeData): Set<string> => {

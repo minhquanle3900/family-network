@@ -196,6 +196,8 @@ const MemberFormModal: React.FC<MemberFormModalProps> = ({ isOpen, onClose, onSu
       // A full death date gives the giỗ itself, and any death date makes the "đã mất" flag redundant.
       deathLunar: isFullDate(formData.deathDate) ? undefined : formData.deathLunar,
       deceased: formData.deathDate ? undefined : formData.deceased || undefined,
+      // Per-marriage dates only for someone with a spouse, so saving an unmarried person changes nothing there.
+      weddingDates: formData.spouseIds?.length || Object.keys(formData.weddingDates ?? {}).length ? formData.weddingDates : undefined,
       birthDateApprox: formData.birthDate ? formData.birthDateApprox || undefined : undefined,
       deathDateApprox: formData.deathDate ? formData.deathDateApprox || undefined : undefined,
     } as Omit<Person, 'id'> | (Partial<Person> & { id: string }));

@@ -1,4 +1,5 @@
 import React, { createContext, memo, useContext } from 'react';
+import { useReadOnly } from './family/access';
 import { useStore } from 'reactflow';
 import { Person, Gender } from '../types';
 import PlusIcon from './icons/PlusIcon';
@@ -64,6 +65,7 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
     lunarDeathLabel, childCount, isCollapsed, role, isMe, kinCall,
   } = data;
   const exportingTree = useContext(TreeExportContext);
+  const readOnly = useReadOnly();
   // Re-renders only when the zoom crosses the threshold, not on every zoom step.
   const zoomedOut = useStore((state) => state.transform[2] < COMPACT_ZOOM);
   // The name in large type; its "(…)" note and the family position below it in a smaller serif italic.
@@ -126,10 +128,10 @@ const FamilyNode = memo(({ data }: { data: FamilyNodeData }) => {
       {/* Quick actions: float above the card on hover (the profile has the same actions for touch screens). */}
       {!isLinkingActive && (
         <div data-export-hidden className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 bg-white rounded-full shadow-md border px-1.5 py-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity z-10">
-          <ActionButton title="Thêm con" onClick={addChild} className="text-green-600 hover:bg-green-50"><PlusIcon className="w-4 h-4" /></ActionButton>
+          {!readOnly && <ActionButton title="Thêm con" onClick={addChild} className="text-green-600 hover:bg-green-50"><PlusIcon className="w-4 h-4" /></ActionButton>}
           <ActionButton title="Xem nhánh của người này" onClick={() => onSetRoot(person.id)} className="text-cyan-600 hover:bg-cyan-50"><SubtreeIcon className="w-4 h-4" /></ActionButton>
-          <ActionButton title="Chỉnh sửa" onClick={() => onEdit(person)} className="text-blue-600 hover:bg-blue-50"><PencilIcon className="w-4 h-4" /></ActionButton>
-          <ActionButton title="Xóa" onClick={() => onDelete(person.id)} className="text-red-600 hover:bg-red-50"><TrashIcon className="w-4 h-4" /></ActionButton>
+          {!readOnly && <ActionButton title="Chỉnh sửa" onClick={() => onEdit(person)} className="text-blue-600 hover:bg-blue-50"><PencilIcon className="w-4 h-4" /></ActionButton>}
+          {!readOnly && <ActionButton title="Xóa" onClick={() => onDelete(person.id)} className="text-red-600 hover:bg-red-50"><TrashIcon className="w-4 h-4" /></ActionButton>}
         </div>
       )}
 

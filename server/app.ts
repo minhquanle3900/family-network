@@ -341,12 +341,12 @@ export const createApp = (deps: AppDeps) => {
   /** Changes since a version the app holds; `reload` when it should fetch the whole tree again. */
   app.get('/api/families/:id/changes', (c) => {
     const familyId = c.req.param('id');
-    requireMember(c, familyId);
+    const { membership } = requireMember(c, familyId);
     const since = Number(c.req.query('since'));
     const family = families.getFamily(db, familyId)!;
     if (!Number.isInteger(since)) throw new ApiError(400, 'bad_request', 'Thiếu phiên bản.');
     const result = since >= family.row.version ? { changes: [] } : families.changesSince(db, familyId, since);
-    return c.json({ version: family.row.version, name: family.row.name, pendingProposals: families.pendingProposals(db, familyId), ...result });
+    return c.json({ version: family.row.version, name: family.row.name, membership, pendingProposals: families.pendingProposals(db, familyId), ...result });
   });
 
   app.post('/api/families/:id/changes', async (c) => {
