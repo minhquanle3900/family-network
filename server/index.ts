@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
 import { serve } from '@hono/node-server';
+import { getConnInfo } from '@hono/node-server/conninfo';
 import { createApp } from './app';
 import { loadConfig } from './config';
-import { openDatabase } from './db';
+import { openDatabase } from './nodeDb';
 import { googleVerifier } from './google';
-import { createMailer } from './mailer';
+import { createMailer } from './smtpMailer';
+import { serveApp } from './static';
 import { deleteExpired } from './users';
 
 /** Starts the server: `npm run server:dev` while developing, `npm start` after `npm run build:all`. */
@@ -19,7 +21,9 @@ const app = createApp({
   db,
   mailer,
   verifyGoogle: config.googleClientId ? googleVerifier(config.googleClientId) : undefined,
+  clientIp: (c) => getConnInfo(c).remote.address,
 });
+if (config.staticDir) serveApp(app, config.staticDir);
 
 deleteExpired(db, new Date());
 const cleanup = setInterval(() => deleteExpired(db, new Date()), 60 * 60_000);

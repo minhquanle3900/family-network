@@ -1,6 +1,3 @@
-import { join } from 'node:path';
-import { getConnInfo } from '@hono/node-server/conninfo';
-import { serveStatic } from '@hono/node-server/serve-static';
 import { Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
@@ -26,6 +23,10 @@ export interface AppDeps {
   /** Checks a Google ID token; present when Google sign-in is configured. */
   verifyGoogle?: (credential: string) => Promise<GoogleProfile>;
   now?: () => Date;
+  /** The address a request came from, for rate limits (the socket's, or a header set by the host). */
+  clientIp?: (c: Context) => string | undefined;
+  /** Gzip responses here; off where the host compresses (Cloudflare). Default on. */
+  compress?: boolean;
 }
 
 type Env = { Variables: { user: users.UserRow | null } };
@@ -76,7 +77,7 @@ export const createApp = (deps: AppDeps) => {
       if (forwarded) return forwarded;
     }
     try {
-      return getConnInfo(c).remote.address ?? 'unknown';
+      return deps.clientIp?.(c) ?? 'unknown';
     } catch {
       return 'unknown'; // requests made in tests have no socket
     }
@@ -127,7 +128,7 @@ export const createApp = (deps: AppDeps) => {
     crossOriginEmbedderPolicy: false,
     strictTransportSecurity: config.cookieSecure ? 'max-age=15552000' : false,
   }));
-  app.use('*', compress());
+  if (deps.compress !== false) app.use('*', compress());
   app.use('/api/*', bodyLimit({
     maxSize: 30 * 1024 * 1024,
     onError: (c) => c.json({ error: 'Dữ liệu quá lớn (tối đa 30 MB). Hãy giảm kích thước ảnh.', code: 'too_large' }, 413),
@@ -560,20 +561,6 @@ export const createApp = (deps: AppDeps) => {
   }
 
   app.all('/api/*', () => { throw new ApiError(404, 'not_found', 'Không có địa chỉ này.'); });
-
-  // --- The app itself ---
-
-  if (config.staticDir) {
-    const root = config.staticDir;
-    app.use('/*', serveStatic({
-      root,
-      onFound: (path, c) => {
-        // Hashed bundles never change; the page and the service worker must be checked every time.
-        c.header('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache');
-      },
-    }));
-    app.get('*', serveStatic({ path: join(root, 'index.html'), onFound: (_path, c) => { c.header('Cache-Control', 'no-cache'); } }));
-  }
 
   app.onError((error, c) => {
     if (error instanceof ApiError) return c.json({ error: error.message, code: error.code, ...error.extra }, error.status);

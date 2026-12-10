@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp, CSRF_HEADER } from '../server/app';
 import { loadConfig } from '../server/config';
-import { openDatabase } from '../server/db';
+import { openDatabase } from '../server/nodeDb';
 import type { Mail } from '../server/mailer';
 import { FamilyTreeData, Gender } from '../types';
 import { diffTrees } from '../utils/changes';
@@ -15,16 +15,17 @@ const setup = () => {
   let clock = new Date('2026-10-21T08:00:00Z');
   const sent: Mail[] = [];
   const config = { ...loadConfig({}), dbPath: ':memory:', staticDir: null, appUrl: 'http://app.test' };
+  const db = openDatabase(':memory:');
   const app = createApp({
     config,
-    db: openDatabase(':memory:'),
+    db,
     mailer: { send: async (mail) => { sent.push(mail); } },
     now: () => clock,
     // Tests hand the profile itself in place of a signed Google token.
     verifyGoogle: async (credential) => JSON.parse(credential),
   });
   const lastMail = (to: string) => [...sent].reverse().find((m) => m.to === to)!;
-  return { app, sent, lastMail, advance: (ms: number) => { clock = new Date(clock.getTime() + ms); } };
+  return { app, db, sent, lastMail, advance: (ms: number) => { clock = new Date(clock.getTime() + ms); } };
 };
 
 /** A browser: keeps the session cookie between requests. */
@@ -214,6 +215,26 @@ describe('families', () => {
     expect((await stranger.get(path())).status).toBe(404);
     expect((await browser(env.app).get(path())).status).toBe(401);
     expect((await stranger.post('/api/families', { name: 'X', data: { people: { a: { id: 'b', name: '', gender: 'x' } } } })).status).toBe(400);
+  });
+
+  it('keeps trees larger than one stored value (many photos) in parts, and drops them with the family', async () => {
+    const { env, admin, tree, change, path } = await familySetup();
+    const photo = `data:image/jpeg;base64,${'A'.repeat(20_000)}`;
+    const base = await tree();
+    const withPhotos = (d: FamilyTreeData): FamilyTreeData =>
+      ({ ...d, people: Object.fromEntries(Object.entries(d.people).map(([id, p]) => [id, { ...p, photoUrl: `${photo}${id}` }])) });
+    const many = withPhotos(base.data);
+    for (let i = 0; i < 60; i += 1) many.people[`chau${i}`] = { id: `chau${i}`, name: `Cháu ${i}`, gender: Gender.Male, fatherId: 'con', photoUrl: photo };
+    const res = await change(admin, base, () => many);
+    expect(res.status).toBe(200);
+    const after = await tree();
+    expect(after.data).toEqual(many);
+    expect((await admin.get('/api/families')).body.families[0].people).toBe(75);
+    const history = await admin.get(path(`/history/${after.version}`));
+    expect(history.body.entry.changes.people.chau59.photoUrl).toBe(photo);
+    expect((env.db.prepare('SELECT COUNT(*) AS n FROM blobs').get() as { n: number }).n).toBeGreaterThan(0);
+    expect((await admin.del(path())).status).toBe(200);
+    expect(env.db.prepare('SELECT COUNT(*) AS n FROM blobs').get()).toEqual({ n: 0 });
   });
 
   it('applies edits, and refuses viewers with a hint to propose', async () => {

@@ -1,13 +1,25 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-
 /**
- * SQLite through Node's built-in driver (no native module to build). The schema is created and
- * upgraded by the numbered migrations below; each runs once, in a transaction.
+ * The database the server runs on: SQLite, either Node's built-in driver (server/nodeDb.ts, for
+ * `npm start` and the tests) or the storage of a Cloudflare Durable Object (server/worker/). Both
+ * are synchronous, so the same code runs on each. The schema is created and upgraded by the
+ * numbered migrations below; each runs once, in a transaction.
  */
 
-export type Db = DatabaseSync;
+export type Param = string | number | null;
+
+export interface Statement {
+  get(...params: Param[]): unknown;
+  all(...params: Param[]): unknown[];
+  run(...params: Param[]): { changes: number | bigint };
+}
+
+export interface Db {
+  /** Runs SQL without parameters; it may hold several statements. */
+  exec(sql: string): void;
+  prepare(sql: string): Statement;
+  /** Runs `fn` in a transaction (rolled back if it throws) and returns its result. */
+  transaction<T>(fn: () => T): T;
+}
 
 const MIGRATIONS: string[] = [
   `
@@ -120,18 +132,31 @@ const MIGRATIONS: string[] = [
   );
   CREATE UNIQUE INDEX changes_family ON changes(family_id, version);
   `,
+  `
+  -- Large texts (a tree with many photos, a restore) split in parts: a Durable Object keeps at most
+  -- 2 MB in one value. The column then holds a reference to the parts (see putText).
+  CREATE TABLE blobs (
+    id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    family_id TEXT,
+    part TEXT NOT NULL,
+    PRIMARY KEY (id, seq)
+  );
+  CREATE INDEX blobs_family ON blobs(family_id);
+  -- Number of people, kept with the tree so listing families does not read every tree.
+  ALTER TABLE families ADD COLUMN people INTEGER NOT NULL DEFAULT 0;
+  UPDATE families SET people = (SELECT COUNT(*) FROM json_each(families.data, '$.people'));
+  `,
 ];
 
-export const openDatabase = (path: string): Db => {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+/** Creates or upgrades the schema. */
+export const migrate = (db: Db): Db => {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)');
   const applied = new Set((db.prepare('SELECT version FROM schema_migrations').all() as { version: number }[]).map((r) => r.version));
   MIGRATIONS.forEach((sql, index) => {
     const version = index + 1;
     if (applied.has(version)) return;
-    transaction(db, () => {
+    db.transaction(() => {
       db.exec(sql);
       db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(version, new Date().toISOString());
     });
@@ -140,21 +165,42 @@ export const openDatabase = (path: string): Db => {
 };
 
 /** Runs `fn` in a transaction (rolled back if it throws) and returns its result. */
-export const transaction = <T>(db: Db, fn: () => T): T => {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = fn();
-    db.exec('COMMIT');
-    return result;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
-};
+export const transaction = <T>(db: Db, fn: () => T): T => db.transaction(fn);
 
 /** Typed single-row and multi-row helpers over prepared statements. */
-export const one = <T>(db: Db, sql: string, ...params: (string | number | null)[]): T | undefined =>
+export const one = <T>(db: Db, sql: string, ...params: Param[]): T | undefined =>
   db.prepare(sql).get(...params) as T | undefined;
-export const all = <T>(db: Db, sql: string, ...params: (string | number | null)[]): T[] =>
+export const all = <T>(db: Db, sql: string, ...params: Param[]): T[] =>
   db.prepare(sql).all(...params) as T[];
-export const run = (db: Db, sql: string, ...params: (string | number | null)[]) => db.prepare(sql).run(...params);
+export const run = (db: Db, sql: string, ...params: Param[]) => db.prepare(sql).run(...params);
+
+// --- Large texts ---
+
+/** Longest text kept inline: 1.5 MB even if every character took three bytes in UTF-8. */
+const INLINE_MAX = 500_000;
+/** Stored JSON always starts with '{', so this cannot be mistaken for a value kept inline. */
+const BLOB_PREFIX = '@blob:';
+
+/**
+ * The value to store for `text`: the text itself, or a reference to parts saved in `blobs`
+ * (tagged with the family, so they go when the family does).
+ */
+export const putText = (db: Db, text: string, familyId: string, newId: () => string): string => {
+  if (text.length <= INLINE_MAX) return text;
+  const id = newId();
+  for (let seq = 0, at = 0; at < text.length; seq += 1, at += INLINE_MAX) {
+    run(db, 'INSERT INTO blobs (id, seq, family_id, part) VALUES (?, ?, ?, ?)', id, seq, familyId, text.slice(at, at + INLINE_MAX));
+  }
+  return `${BLOB_PREFIX}${id}`;
+};
+
+/** The text behind a stored value (see putText). */
+export const getText = (db: Db, stored: string): string => {
+  if (!stored.startsWith(BLOB_PREFIX)) return stored;
+  return all<{ part: string }>(db, 'SELECT part FROM blobs WHERE id = ? ORDER BY seq', stored.slice(BLOB_PREFIX.length)).map((r) => r.part).join('');
+};
+
+/** Removes the parts of a stored value that is being replaced. */
+export const dropText = (db: Db, stored: string) => {
+  if (stored.startsWith(BLOB_PREFIX)) run(db, 'DELETE FROM blobs WHERE id = ?', stored.slice(BLOB_PREFIX.length));
+};

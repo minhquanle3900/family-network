@@ -1,6 +1,3 @@
-import nodemailer from 'nodemailer';
-import type { ServerConfig } from './config';
-
 export interface Mail {
   to: string;
   subject: string;
@@ -15,21 +12,17 @@ export interface Mailer {
 }
 
 /**
- * SMTP when SMTP_URL is set (an smtp:// or smtps:// address with the account in it, see
- * .env.example). Otherwise emails are printed to the console, where whoever runs the server can
- * read the codes and links.
+ * Without a mail service, emails are printed to the console (or the Worker's logs), where whoever
+ * runs the server can read the codes and links. With `devMailbox` they are also kept for
+ * /api/dev/outbox.
  */
-export const createMailer = (config: ServerConfig): Mailer => {
-  if (config.smtpUrl) {
-    const transport = nodemailer.createTransport(config.smtpUrl);
-    return { send: async (mail) => { await transport.sendMail({ from: config.mailFrom, ...mail }); } };
-  }
+export const consoleMailer = (devMailbox: boolean): Mailer => {
   const outbox: (Mail & { sentAt: string })[] = [];
   return {
-    outbox: config.devMailbox ? outbox : undefined,
+    outbox: devMailbox ? outbox : undefined,
     send: async (mail) => {
       console.log(`\n[email] Tới: ${mail.to}\nTiêu đề: ${mail.subject}\n${mail.text}\n`);
-      if (!config.devMailbox) return;
+      if (!devMailbox) return;
       outbox.unshift({ ...mail, sentAt: new Date().toISOString() });
       outbox.length = Math.min(outbox.length, 50);
     },

@@ -1,5 +1,18 @@
 # Lịch sử thay đổi
 
+## Chưa phát hành
+
+### Triển khai lên Cloudflare
+
+- Cả ứng dụng và máy chủ chạy trên Cloudflare: ứng dụng là static assets của Worker, máy chủ chạy
+  trong một Durable Object có SQLite, cùng mã và schema với máy chủ Node (`npm run cf:dev`,
+  `npm run cf:deploy`, xem [docs/cloudflare.md](docs/cloudflare.md)).
+- Email trên Cloudflare gửi qua Resend (`RESEND_API_KEY`); chưa cấu hình thì ghi vào log.
+- Văn bản lớn (cây nhiều ảnh, khôi phục toàn bộ) được lưu thành nhiều phần (bảng `blobs`); danh sách
+  gia phả đọc số người từ cột `people` thay vì đọc cả cây.
+- Máy chủ Node: `server/db.ts` thành giao diện chung, `node:sqlite` chuyển sang `server/nodeDb.ts`,
+  SMTP sang `server/smtpMailer.ts`, phục vụ bản build sang `server/static.ts`.
+
 ## 2.0.0 — 2026-10-21
 
 ### Gia phả dùng chung, tài khoản và phân quyền

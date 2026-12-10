@@ -5,7 +5,7 @@ import { checkChanges, Membership, Role } from '../utils/permissions';
 import { pickRootId } from '../utils/relationshipPath';
 import { migrateData, withSchemaVersion } from '../utils/schema';
 import { newId, randomToken, sha256 } from './crypto';
-import { all, Db, one, run } from './db';
+import { all, Db, dropText, getText, one, putText, run } from './db';
 import { ApiError, notFound } from './errors';
 import { iso } from './users';
 
@@ -55,7 +55,7 @@ export const getFamily = (db: Db, id: string): Family | null => {
   if (!row) return null;
   const cached = cacheOf(db).get(id);
   if (cached?.version === row.version) return { row, data: cached.data };
-  const data = readData(row.data);
+  const data = readData(getText(db, row.data));
   cacheOf(db).set(id, { version: row.version, data });
   return { row, data };
 };
@@ -129,7 +129,7 @@ export const listFamilies = (db: Db, userId: string) =>
   all<FamilyRow & { role: Role; branches: string | null; members: number; people: number; pending: number }>(db, `
     SELECT f.id, f.name, f.version, f.updated_at, m.role, m.branches,
       (SELECT COUNT(*) FROM memberships WHERE family_id = f.id) AS members,
-      (SELECT COUNT(*) FROM json_each(f.data, '$.people')) AS people,
+      f.people,
       (SELECT COUNT(*) FROM proposals WHERE family_id = f.id AND status = 'pending') AS pending
     FROM memberships m JOIN families f ON f.id = m.family_id
     WHERE m.user_id = ? ORDER BY f.updated_at DESC`, userId)
@@ -190,8 +190,8 @@ export type ChangeKind = 'create' | 'edit' | 'proposal' | 'import' | 'revert';
 export const createFamily = (db: Db, input: { name: string; data: FamilyTreeData; userId: string; now: Date }): string => {
   const id = newId();
   const at = iso(input.now);
-  run(db, 'INSERT INTO families (id, name, data, version, created_by, created_at, updated_at, updated_by) VALUES (?, ?, ?, 1, ?, ?, ?, ?)',
-    id, input.name, writeData(input.data), input.userId, at, at, input.userId);
+  run(db, 'INSERT INTO families (id, name, data, people, version, created_by, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)',
+    id, input.name, putText(db, writeData(input.data), id, newId), Object.keys(input.data.people).length, input.userId, at, at, input.userId);
   addMember(db, id, input.userId, { role: 'admin', branches: null }, input.now);
   // Version 1 is the starting tree; nobody syncs from before it, so its diff stays empty.
   run(db, 'INSERT INTO changes (family_id, version, user_id, kind, summary, keys, diff, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?)',
@@ -204,6 +204,7 @@ export const renameFamily = (db: Db, familyId: string, name: string) => run(db, 
 
 export const deleteFamily = (db: Db, familyId: string) => {
   run(db, 'DELETE FROM families WHERE id = ?', familyId);
+  run(db, 'DELETE FROM blobs WHERE family_id = ?', familyId);
   cacheOf(db).delete(familyId);
 };
 
@@ -293,12 +294,13 @@ export const commitChanges = (db: Db, input: CommitInput): { version: number; ch
 
   const version = row.version + 1;
   const at = iso(input.now);
-  run(db, 'UPDATE families SET data = ?, version = ?, updated_at = ?, updated_by = ? WHERE id = ?',
-    writeData(after), version, at, input.userId, row.id);
+  dropText(db, row.data);
+  run(db, 'UPDATE families SET data = ?, people = ?, version = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+    putText(db, writeData(after), row.id, newId), Object.keys(after.people).length, version, at, input.userId, row.id);
   cacheOf(db).set(row.id, { version, data: after });
   run(db, 'INSERT INTO changes (family_id, version, user_id, kind, summary, keys, diff, proposal_id, approved_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     row.id, version, input.userId, input.kind, input.summary ?? summarizeChanges(before, changes), JSON.stringify(keys),
-    JSON.stringify({ changes, previous: valuesBefore(before, changes) }), input.proposalId ?? null, input.approvedBy ?? null, at);
+    putText(db, JSON.stringify({ changes, previous: valuesBefore(before, changes) }), row.id, newId), input.proposalId ?? null, input.approvedBy ?? null, at);
   return { version, changes };
 };
 
@@ -309,7 +311,7 @@ export const changesSince = (db: Db, familyId: string, since: number) => {
   const rows = all<{ version: number; diff: string }>(db,
     'SELECT version, diff FROM changes WHERE family_id = ? AND version > ? ORDER BY version LIMIT ?', familyId, since, SYNC_LIMIT + 1);
   if (since < 1 || rows.length > SYNC_LIMIT) return { reload: true as const };
-  return { changes: rows.map((r) => ({ version: r.version, changes: (JSON.parse(r.diff) as { changes: TreeChanges }).changes })) };
+  return { changes: rows.map((r) => ({ version: r.version, changes: (JSON.parse(getText(db, r.diff)) as { changes: TreeChanges }).changes })) };
 };
 
 interface HistoryRow {
@@ -337,7 +339,7 @@ export const listHistory = (db: Db, familyId: string, before: number, limit: num
 export const historyEntry = (db: Db, familyId: string, version: number) => {
   const row = one<HistoryRow & { diff: string }>(db, `${HISTORY_SELECT.replace('SELECT', 'SELECT c.diff,')} WHERE c.family_id = ? AND c.version = ?`, familyId, version);
   if (!row) return null;
-  const { changes, previous } = JSON.parse(row.diff) as { changes: TreeChanges; previous: TreeChanges };
+  const { changes, previous } = JSON.parse(getText(db, row.diff)) as { changes: TreeChanges; previous: TreeChanges };
   return { ...historyItem(row), changes, previous };
 };
 
@@ -366,7 +368,7 @@ export const createProposal = (db: Db, input: { familyId: string; authorId: stri
   const id = newId();
   const summary = summarizeChanges(family.data, changes);
   run(db, 'INSERT INTO proposals (id, family_id, author_id, base_version, changes, summary, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, input.familyId, input.authorId, Math.min(input.baseVersion, family.row.version), JSON.stringify(changes), summary,
+    id, input.familyId, input.authorId, Math.min(input.baseVersion, family.row.version), putText(db, JSON.stringify(changes), input.familyId, newId), summary,
     input.message?.trim() || null, iso(input.now));
   return { id, summary };
 };
@@ -395,7 +397,7 @@ export const listProposals = (db: Db, familyId: string, viewer: { userId: string
     WHERE p.family_id = ? AND (? IS NULL OR p.status = ?) AND (? IS NULL OR p.author_id = ?)
     ORDER BY p.created_at DESC, p.rowid DESC LIMIT 100`, familyId, status, status, own, own);
   return rows.map((r) => {
-    const changes = JSON.parse(r.changes) as TreeChanges;
+    const changes = JSON.parse(getText(db, r.changes)) as TreeChanges;
     const since = r.status === 'pending' ? touchedSince(db, familyId, r.base_version) : new Set<string>();
     return {
       id: r.id, status: r.status, summary: r.summary, message: r.message, note: r.note,
@@ -419,7 +421,7 @@ export const approveProposal = (db: Db, input: { familyId: string; proposalId: s
   const row = proposalRow(db, input.familyId, input.proposalId);
   if (row.status !== 'pending') throw new ApiError(400, 'not_pending', 'Đề xuất này đã được xử lý.');
   const family = getFamily(db, input.familyId)!;
-  const proposed = JSON.parse(row.changes) as TreeChanges;
+  const proposed = JSON.parse(getText(db, row.changes)) as TreeChanges;
   if (!canReview(input.membership, family.data, proposed)) throw new ApiError(403, 'forbidden', 'Bạn không có quyền duyệt đề xuất này.');
   const result = commitChanges(db, {
     familyId: input.familyId, userId: row.author_id, changes: proposed, baseVersion: input.force ? null : row.base_version,
@@ -433,7 +435,7 @@ export const rejectProposal = (db: Db, input: { familyId: string; proposalId: st
   const row = proposalRow(db, input.familyId, input.proposalId);
   if (row.status !== 'pending') throw new ApiError(400, 'not_pending', 'Đề xuất này đã được xử lý.');
   const family = getFamily(db, input.familyId)!;
-  if (!canReview(input.membership, family.data, JSON.parse(row.changes))) throw new ApiError(403, 'forbidden', 'Bạn không có quyền duyệt đề xuất này.');
+  if (!canReview(input.membership, family.data, JSON.parse(getText(db, row.changes)))) throw new ApiError(403, 'forbidden', 'Bạn không có quyền duyệt đề xuất này.');
   run(db, "UPDATE proposals SET status = 'rejected', reviewer_id = ?, reviewed_at = ?, note = ? WHERE id = ?",
     input.reviewerId, iso(input.now), input.note?.trim() || null, row.id);
 };

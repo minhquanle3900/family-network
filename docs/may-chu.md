@@ -27,6 +27,10 @@ Cần Node.js 22.5 trở lên (dùng `node:sqlite` có sẵn, không phải buil
 reverse proxy có HTTPS (Caddy, nginx) và đặt `TRUST_PROXY=1` để giới hạn tần suất theo đúng địa chỉ
 người dùng. Khi `APP_URL` là `https://`, cookie phiên chỉ gửi qua HTTPS.
 
+### Cloudflare
+
+Không muốn tự giữ máy chủ: xem [cloudflare.md](cloudflare.md) (Workers + Durable Objects).
+
 ### Docker
 
 ```bash

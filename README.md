@@ -43,4 +43,5 @@ npm run build:all && npm start   # ứng dụng + máy chủ trên một cổng
 
 Cấu trúc mã, định dạng dữ liệu, GEDCOM, kiểm thử và triển khai (GitHub Pages):
 [docs/phat-trien.md](docs/phat-trien.md). Máy chủ, cấu hình, Docker và API:
-[docs/may-chu.md](docs/may-chu.md). Lịch sử thay đổi: [CHANGELOG.md](CHANGELOG.md).
+[docs/may-chu.md](docs/may-chu.md). Triển khai cả ứng dụng và máy chủ lên Cloudflare (Workers +
+Durable Objects, `npm run cf:deploy`): [docs/cloudflare.md](docs/cloudflare.md). Lịch sử thay đổi: [CHANGELOG.md](CHANGELOG.md).

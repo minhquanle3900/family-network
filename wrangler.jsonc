@@ -1,0 +1,30 @@
+// Cloudflare deployment: the app as static assets, the server as a Worker with one
+// SQLite-backed Durable Object. See docs/cloudflare.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gia-pha",
+  "main": "server/worker/index.ts",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "GIA_PHA", "class_name": "GiaPhaServer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GiaPhaServer"] }],
+  // Hourly cleanup of expired sessions and login codes.
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    // Public address used in emailed links; empty = the address the request came to.
+    "APP_URL": "",
+    "MAIL_FROM": "Gia Phả <no-reply@example.com>",
+    // Google sign-in: OAuth client id (type Web) with this app's address as an origin.
+    "GOOGLE_CLIENT_ID": ""
+  },
+  // Secret, set with `npx wrangler secret put RESEND_API_KEY`: without it emails only go to the logs.
+  "observability": { "enabled": true }
+}

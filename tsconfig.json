@@ -23,5 +23,10 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "exclude": ["node_modules", "dist", "pwa"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "pwa",
+    "server/worker"
+  ]
 }

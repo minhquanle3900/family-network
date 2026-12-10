@@ -16,6 +16,8 @@ dist-server
 # Server data and settings
 data/
 .env
+.dev.vars
+.wrangler/
 
 # Editor directories and files
 .vscode/*
