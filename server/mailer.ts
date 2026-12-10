@@ -66,6 +66,16 @@ export const emails = {
     'Lời mời có hiệu lực trong 14 ngày và chỉ dùng được một lần.',
   ], { url, label: 'Nhận lời mời' }),
 
+  joinRequest: (to: string, familyName: string, who: string, message: string, url: string) => compose(to, `${who} xin tham gia gia phả "${familyName}"`, [
+    `${who} muốn tham gia gia phả "${familyName}".`,
+    ...(message ? [`Lời nhắn: ${message}`] : []),
+    'Mở gia phả, vào mục Thành viên để chọn vai trò và duyệt, hoặc từ chối.',
+  ], { url, label: 'Xem yêu cầu' }),
+
+  joinApproved: (to: string, familyName: string, role: string, url: string) => compose(to, `Bạn đã được nhận vào gia phả "${familyName}"`, [
+    `Yêu cầu tham gia gia phả "${familyName}" của bạn đã được duyệt, với vai trò: ${role}.`,
+  ], { url, label: 'Mở gia phả' }),
+
   proposal: (to: string, familyName: string, author: string, summary: string, url: string) => compose(to, `Đề xuất mới cho gia phả "${familyName}"`, [
     `${author} đề xuất thay đổi: ${summary}.`,
     'Mở gia phả để xem chi tiết và duyệt hoặc từ chối.',

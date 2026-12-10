@@ -2,6 +2,17 @@
 
 ## Chưa phát hành
 
+### Xin tham gia gia phả có sẵn
+
+- Mỗi người tạo gia phả riêng hoặc **xin tham gia** gia phả có sẵn mà không cần lời mời: bằng **mã tham
+  gia** 8 ký tự (link `?join=`) quản trị viên tạo, hoặc **tìm theo tên** những gia phả quản trị viên cho
+  hiện trong tìm kiếm (tìm không dấu). Mọi yêu cầu đều qua quản trị viên duyệt, kèm vai trò và chi.
+- Quản trị viên: yêu cầu chờ duyệt ở đầu mục *Thành viên* (có số đếm trong menu tài khoản), email báo khi
+  có yêu cầu mới; mã tham gia đổi hoặc tắt được, mô tả ngắn cho người tìm.
+- Người xin: email khi được nhận, xem và rút yêu cầu của mình.
+- Máy chủ: migration 4 (cột `join_code`, `listed`, `description` của `families`, bảng `join_requests`),
+  `server/joining.ts`.
+
 ### Triển khai lên Cloudflare
 
 - Cả ứng dụng và máy chủ chạy trên Cloudflare: ứng dụng là static assets của Worker, máy chủ chạy

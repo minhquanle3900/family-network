@@ -381,3 +381,80 @@ describe('members, invitations and share links', () => {
     expect((await anyone.get(`/api/share/${token}`)).status).toBe(404);
   });
 });
+
+describe('joining without an invitation', () => {
+  it('joins by code once an admin approves, with the role the admin picks', async () => {
+    const { env, admin, familyId, path } = await familySetup();
+    const outsider = await signIn(env, 'chau@example.com', 'Cháu xa');
+
+    // No code until an admin turns it on; non-admins cannot see the settings.
+    expect((await admin.get(path('/joining'))).body.settings).toEqual({ joinCode: null, listed: false, description: '' });
+    expect((await outsider.get(path('/joining'))).status).toBe(404);
+    const code: string = (await admin.patch(path('/joining'), { code: 'new' })).body.settings.joinCode;
+    expect(code).toMatch(/^[A-Z2-9]{8}$/);
+
+    // Typed loosely: lower case, with a dash.
+    const typed = `${code.slice(0, 4).toLowerCase()}-${code.slice(4)}`;
+    const found = await outsider.get(`/api/join/${typed}`);
+    expect(found.body.family).toMatchObject({ id: familyId, name: 'Họ Nguyễn', isMember: false, requestId: null, members: 1 });
+    expect(found.body.data).toBeUndefined();
+    expect((await outsider.get('/api/join/AAAABBBB')).status).toBe(404);
+    expect((await browser(env.app).get(`/api/join/${code}`)).status).toBe(401);
+
+    const asked = await outsider.post('/api/join-requests', { code: typed, message: 'Cháu nội ông Hai' });
+    expect(asked.status).toBe(201);
+    expect(env.lastMail('truong.toc@example.com').text).toContain('Cháu nội ông Hai');
+    // Asking again keeps one request.
+    expect((await outsider.post('/api/join-requests', { code, message: 'Cháu nội ông Hai, chi 2' })).status).toBe(200);
+    const pending = (await admin.get(path('/joining'))).body.requests;
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ email: 'chau@example.com', name: 'Cháu xa', message: 'Cháu nội ông Hai, chi 2', via: 'code' });
+    expect((await admin.get('/api/families')).body.families[0].pendingJoinRequests).toBe(1);
+    // Still outside until approved.
+    expect((await outsider.get(path())).status).toBe(404);
+
+    const approved = await admin.post(path(`/join-requests/${pending[0].id}/approve`), { role: 'editor', branches: ['Chi 2'] });
+    expect(approved.status).toBe(200);
+    expect(approved.body.requests).toEqual([]);
+    expect(env.lastMail('chau@example.com').subject).toContain('Họ Nguyễn');
+    const mine = (await outsider.get('/api/families')).body.families;
+    expect(mine[0]).toMatchObject({ id: familyId, membership: { role: 'editor', branches: ['Chi 2'] } });
+    expect((await outsider.get('/api/join-requests')).body.requests[0].status).toBe('approved');
+    expect((await outsider.post('/api/join-requests', { code })).status).toBe(400);
+    expect((await admin.post(path(`/join-requests/${pending[0].id}/reject`))).status).toBe(400);
+
+    // A new code replaces the old one; turning it off stops both.
+    const next = (await admin.patch(path('/joining'), { code: 'new' })).body.settings.joinCode;
+    expect(next).not.toBe(code);
+    expect((await outsider.get(`/api/join/${code}`)).status).toBe(404);
+    await admin.patch(path('/joining'), { code: 'off' });
+    expect((await outsider.get(`/api/join/${next}`)).status).toBe(404);
+  });
+
+  it('finds listed families by name without accents, and handles reject and withdraw', async () => {
+    const { env, admin, familyId, path } = await familySetup();
+    const outsider = await signIn(env, 'ho-hang@example.com');
+    expect((await outsider.get('/api/directory?q=nguyen')).body.families).toEqual([]);
+    await admin.patch(path('/joining'), { listed: true, description: 'Làng Đông Ngạc, Hà Nội' });
+    expect((await outsider.get('/api/directory?q=nguyen')).body.families.map((f: { id: string }) => f.id)).toEqual([familyId]);
+    expect((await outsider.get('/api/directory?q=ho%20nguyen%20dong%20ngac')).body.families).toHaveLength(1);
+    expect((await outsider.get('/api/directory?q=tran')).body.families).toEqual([]);
+    expect((await outsider.get('/api/directory?q=')).body.families).toEqual([]);
+
+    const first = await outsider.post('/api/join-requests', { familyId });
+    expect(first.status).toBe(201);
+    expect((await outsider.get('/api/directory?q=nguyen')).body.families[0].requestId).toBe(first.body.requestId);
+    expect((await outsider.del(`/api/join-requests/${first.body.requestId}`)).status).toBe(200);
+    expect((await admin.get(path('/joining'))).body.requests).toEqual([]);
+
+    const second = await outsider.post('/api/join-requests', { familyId });
+    expect((await admin.post(path(`/join-requests/${second.body.requestId}/reject`))).status).toBe(200);
+    expect((await outsider.get('/api/join-requests')).body.requests.map((r: { status: string }) => r.status)).toEqual(['rejected']);
+    expect((await outsider.get(path())).status).toBe(404);
+
+    // Unlisted again: no longer found or requestable by id.
+    await admin.patch(path('/joining'), { listed: false });
+    expect((await outsider.get('/api/directory?q=nguyen')).body.families).toEqual([]);
+    expect((await outsider.post('/api/join-requests', { familyId })).status).toBe(404);
+  });
+});

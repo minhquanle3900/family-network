@@ -126,16 +126,17 @@ export const membershipOf = (db: Db, familyId: string, userId: string): Membersh
 };
 
 export const listFamilies = (db: Db, userId: string) =>
-  all<FamilyRow & { role: Role; branches: string | null; members: number; people: number; pending: number }>(db, `
+  all<FamilyRow & { role: Role; branches: string | null; members: number; people: number; pending: number; joins: number }>(db, `
     SELECT f.id, f.name, f.version, f.updated_at, m.role, m.branches,
       (SELECT COUNT(*) FROM memberships WHERE family_id = f.id) AS members,
       f.people,
-      (SELECT COUNT(*) FROM proposals WHERE family_id = f.id AND status = 'pending') AS pending
+      (SELECT COUNT(*) FROM proposals WHERE family_id = f.id AND status = 'pending') AS pending,
+      CASE WHEN m.role = 'admin' THEN (SELECT COUNT(*) FROM join_requests WHERE family_id = f.id AND status = 'pending') ELSE 0 END AS joins
     FROM memberships m JOIN families f ON f.id = m.family_id
     WHERE m.user_id = ? ORDER BY f.updated_at DESC`, userId)
     .map((r) => ({
       id: r.id, name: r.name, version: r.version, updatedAt: r.updated_at,
-      membership: toMembership(r), members: r.members, people: r.people, pendingProposals: r.pending,
+      membership: toMembership(r), members: r.members, people: r.people, pendingProposals: r.pending, pendingJoinRequests: r.joins,
     }));
 
 export const listMembers = (db: Db, familyId: string) =>
@@ -175,7 +176,7 @@ const mergeMembership = (a: Membership, b: Membership): Membership => {
   return strength(b) > strength(a) ? b : a;
 };
 
-const addMember = (db: Db, familyId: string, userId: string, membership: Membership, now: Date) => {
+export const addMember = (db: Db, familyId: string, userId: string, membership: Membership, now: Date) => {
   const existing = membershipOf(db, familyId, userId);
   const next = existing ? mergeMembership(existing, membership) : membership;
   const branches = next.branches ? JSON.stringify(next.branches) : null;

@@ -6,6 +6,16 @@ export const randomToken = (bytes = 32): string => randomBytes(bytes).toString('
 /** Six-digit code typed from an email. */
 export const randomCode = (): string => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
+/** Letters and digits that cannot be misread for each other (no 0/O, 1/I/L). */
+const JOIN_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/** Code for joining a family, eight characters shown as XXXX-XXXX (31^8, about 8.5e11). */
+export const randomJoinCode = (): string =>
+  Array.from({ length: 8 }, () => JOIN_ALPHABET[randomInt(0, JOIN_ALPHABET.length)]).join('');
+
+/** The stored form of a typed join code: upper case, no dashes or spaces. */
+export const normalizeJoinCode = (value: string): string => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 export const newId = (): string => randomUUID();
 
 /** Tokens and codes are stored only as hashes, so a copy of the database cannot be used to sign in. */

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import App from './App';
 import InviteModal from './components/family/InviteModal';
+import JoinFamilyModal from './components/family/JoinFamilyModal';
 import type { FamilyTab } from './components/family/FamilyPanel';
 import { useDialogs } from './components/ui/DialogProvider';
 import { useAuth } from './hooks/useAuth';
@@ -47,6 +48,7 @@ const AppRoot: React.FC = () => {
   const [source, setSource] = useState<TreeSource>(initialSource);
   const [generation, setGeneration] = useState(0);
   const [inviteToken, setInviteToken] = useState<string | null>(() => takeParam('invite'));
+  const [joinCode, setJoinCode] = useState<string | null>(() => takeParam('join'));
   const [panelTab, setPanelTab] = useState<FamilyTab | null>(() => (readParam('proposals') ? 'proposals' : null));
 
   useEffect(() => { removeParams('family', 'proposals'); }, []);
@@ -79,6 +81,13 @@ const AppRoot: React.FC = () => {
           token={inviteToken}
           onClose={() => setInviteToken(null)}
           onAccepted={(familyId) => { setInviteToken(null); switchSource({ kind: 'remote', familyId }); }}
+        />
+      )}
+      {joinCode && !inviteToken && (
+        <JoinFamilyModal
+          initialCode={joinCode}
+          onClose={() => setJoinCode(null)}
+          onOpenFamily={(familyId) => { setJoinCode(null); switchSource({ kind: 'remote', familyId }); }}
         />
       )}
     </>
