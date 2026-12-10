@@ -237,7 +237,7 @@ const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
               </div>
             </div>
           </div>
-          <div className="flex gap-2 mt-4 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
+          <div className="flex gap-2 mt-4 overflow-x-auto no-scrollbar md:flex-wrap -mx-1 px-1 pb-0.5">
             {!readOnly && <button className={`${actionBtn} bg-white! text-gray-900! ring-0!`} onClick={() => onEdit(current)}>✎ Sửa</button>}
             {!readOnly && <button className={actionBtn} onClick={addChild}>＋ Thêm con</button>}
             <button className={actionBtn} onClick={() => { onSetRoot(current.id); onClose(); }}>⑂ Xem nhánh</button>

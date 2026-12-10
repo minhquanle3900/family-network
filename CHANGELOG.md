@@ -2,6 +2,17 @@
 
 ## Chưa phát hành
 
+### Giao diện gọn hơn, nhất là trên điện thoại
+
+- Mỗi lúc chỉ hiện một lời nhắc (sao lưu, gia phả mẫu, "Bạn là ai") và các thông báo gọn lại, nên
+  trên điện thoại cây gia phả hiện ngay màn hình đầu thay vì bị đẩy xuống dưới.
+- Khung cây tự cao vừa phần màn hình còn lại, dù phía trên có bao nhiêu thông báo.
+- Tuỳ chọn hiển thị (vợ/chồng, ảnh, số đời, xưng hô) gom vào một nút "Hiển thị".
+- Điện thoại: thanh dưới còn 4 trang chính và mục "Khác" (Dòng thời gian, Bản đồ, Thống kê), chữ to
+  hơn; nút tìm kiếm mở ô tìm rộng hết thanh trên.
+- Màn hình chào không còn hiện các trang trống; có lời mời đăng nhập để mở gia phả chung.
+- Ảnh đại diện không tải được (mất mạng, link hỏng) thì hiện chữ viết tắt thay vì ảnh vỡ.
+
 ### Triển khai lên Cloudflare
 
 - Cả ứng dụng và máy chủ chạy trên Cloudflare: ứng dụng là static assets của Worker, máy chủ chạy

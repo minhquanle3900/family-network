@@ -8,6 +8,8 @@ interface WelcomeScreenProps {
   onLoadSample?: () => void;
   /** An empty family on the server rather than in this browser. */
   onServer?: boolean;
+  /** Offered when no one is signed in: open the family's shared tree on the server. */
+  onSignIn?: () => void;
 }
 
 const Choice: React.FC<{ icon: string; title: string; text: string; onClick: () => void; primary?: boolean }> = ({ icon, title, text, onClick, primary }) => (
@@ -25,7 +27,7 @@ const Choice: React.FC<{ icon: string; title: string; text: string; onClick: () 
 );
 
 /** Shown while the tree is empty: the first visit, or after leaving the sample family. */
-const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onCreate, onRestore, onImportGedcom, onLoadSample, onServer }) => (
+const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onCreate, onRestore, onImportGedcom, onLoadSample, onServer, onSignIn }) => (
   <div className="max-w-3xl mx-auto py-6 md:py-12">
     <div className="text-center mb-6 md:mb-8">
       <span className="inline-flex w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 to-red-600 text-white font-bold items-center justify-center shadow font-serif text-xl">Gia</span>
@@ -48,6 +50,15 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onCreate, onRestore, onIm
       {onImportGedcom && <Choice icon="⇄" title="Nhập tệp GEDCOM" text="Chuyển gia phả từ phần mềm khác (tệp .ged)." onClick={onImportGedcom} />}
       {onLoadSample && <Choice icon="◎" title="Xem gia phả mẫu" text="Một dòng họ ba chi dựng sẵn để thử các tính năng; xoá đi bất cứ lúc nào." onClick={onLoadSample} />}
     </div>
+    {onSignIn && (
+      <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 flex flex-wrap items-center gap-3">
+        <span aria-hidden="true" className="shrink-0 w-10 h-10 rounded-xl bg-white flex items-center justify-center text-lg text-sky-700">☁</span>
+        <p className="flex-1 min-w-[14rem] text-sm text-sky-900">
+          <b>Họ hàng đã có gia phả chung?</b> Đăng nhập để mở gia phả cả họ cùng xem, cùng sửa trên máy chủ.
+        </p>
+        <button type="button" onClick={onSignIn} className="bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm py-2 px-4 rounded-lg whitespace-nowrap">Đăng nhập</button>
+      </div>
+    )}
   </div>
 );
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Gender, Person } from '../types';
 import { isDeceased } from '../utils/dates';
 
@@ -13,15 +13,18 @@ const SIZES = {
 const initials = (name: string) =>
   name.replace(/\([^)]*\)/g, '').trim().split(/\s+/).slice(-2).map((w) => w[0]?.toUpperCase() ?? '').join('');
 
-/** Photo, or coloured initials when there is none; greyed out for the deceased. */
+/** Photo, or coloured initials when there is none or it fails to load (offline, dead link); greyed out for the deceased. */
 const PersonAvatar: React.FC<{ person: Person; size?: keyof typeof SIZES; ring?: boolean; className?: string }> = ({
   person, size = 'md', ring = false, className = '',
 }) => {
   const deceased = isDeceased(person);
+  // Remembers which address failed, so a new photo is tried again.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showPhoto = !!person.photoUrl && failedUrl !== person.photoUrl;
   const tint = person.gender === Gender.Male ? 'bg-blue-100 text-blue-700' : person.gender === Gender.Female ? 'bg-pink-100 text-pink-700' : 'bg-gray-100 text-gray-600';
   const base = `${SIZES[size]} rounded-full shrink-0 object-cover ${ring ? 'ring-4 ring-white shadow-md' : ''} ${deceased ? 'grayscale' : ''} ${className}`;
-  return person.photoUrl ? (
-    <img src={person.photoUrl} alt={person.name} className={base} />
+  return showPhoto ? (
+    <img src={person.photoUrl} alt={person.name} className={base} onError={() => setFailedUrl(person.photoUrl ?? null)} />
   ) : (
     <div className={`${base} ${tint} flex items-center justify-center font-bold`} aria-label={person.name}>{initials(person.name)}</div>
   );

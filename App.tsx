@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
 import { TreeSource, useFamilyTree } from './hooks/useFamilyTree';
 import { useDialogs } from './components/ui/DialogProvider';
 import { Gender, Person } from './types';
@@ -26,6 +26,7 @@ import { getGenerations } from './utils/relationshipPath';
 import { computeFamilyRoles } from './utils/familyRoles';
 import MapIcon from './components/icons/MapIcon';
 import WelcomeScreen from './components/WelcomeScreen';
+import Banner from './components/ui/Banner';
 import UndoIcon from './components/icons/UndoIcon';
 import KinIcon from './components/icons/KinIcon';
 import KinView from './components/KinView';
@@ -47,6 +48,22 @@ const FamilyPanel = lazy(() => import('./components/family/FamilyPanel'));
 const ProposalDialog = lazy(() => import('./components/family/ProposalDialog'));
 
 type ViewMode = 'tree' | 'kin' | 'list' | 'events' | 'timeline' | 'dashboard' | 'map';
+
+/** Pages with their own slot in the phone's bottom bar; the rest sit under "Khác". */
+const MOBILE_MAIN: ViewMode[] = ['tree', 'kin', 'events', 'list'];
+
+const MoreIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
+  </svg>
+);
+
+const SlidersIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+    <circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" />
+  </svg>
+);
 
 const NAV_ITEMS: { mode: ViewMode; label: string; shortLabel: string; Icon: React.FC<{ className?: string }> }[] = [
   { mode: 'tree', label: 'Cây gia phả', shortLabel: 'Cây', Icon: UsersIcon },
@@ -113,6 +130,13 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
   
   const [searchQuery, setSearchQuery] = useState('');
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  /** Phones: the search box takes over the top bar while open. */
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  /** Phones: the "Khác" sheet with the pages that have no slot in the bottom bar. */
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isDisplayMenuOpen, setIsDisplayMenuOpen] = useState(false);
+  const displayMenuRef = useRef<HTMLDivElement>(null);
 
   const [viewMode, setViewMode] = useState<ViewMode>('tree');
   const [mapFocusPersonId, setMapFocusPersonId] = useState<string | null>(null);
@@ -214,6 +238,10 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
     function handleClickOutside(event: MouseEvent) {
         if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
             setSearchQuery('');
+            setIsMobileSearchOpen(false);
+        }
+        if (displayMenuRef.current && !displayMenuRef.current.contains(event.target as Node)) {
+            setIsDisplayMenuOpen(false);
         }
         if (dataMenuRef.current && !dataMenuRef.current.contains(event.target as Node)) {
             setIsDataMenuOpen(false);
@@ -486,8 +514,18 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
     }
   }, [peopleList.length, isSample, replaceData, handleCloseModals, confirm, notify, source.kind]);
 
+  useEffect(() => {
+    if (isMobileSearchOpen) searchInputRef.current?.focus();
+  }, [isMobileSearchOpen]);
+
+  const closeSearch = () => {
+    setSearchQuery('');
+    setIsMobileSearchOpen(false);
+  };
+
   /** Switches page; leaving the tree also ends the "pick two people" relationship mode. */
   const goToView = (mode: ViewMode) => {
+    setIsMoreOpen(false);
     if (mode === 'map') { setMapFocusPersonId(null); setMapMarkPersonId(null); }
     if (mode !== 'tree' && isLinkingMode) cancelLinking();
     setViewMode(mode);
@@ -504,6 +542,26 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
     const [{ buildFamilyBook }, { printHtml }] = await Promise.all([import('./utils/familyBook'), import('./utils/print')]);
     printHtml(buildFamilyBook({ people, places, rootId }, familyRoles));
   }, [people, places, rootId, familyRoles]);
+  const treeBoxRef = useRef<HTMLDivElement>(null);
+  const [treeTop, setTreeTop] = useState<number | null>(null);
+  const hasPeople = peopleList.length > 0;
+  useLayoutEffect(() => {
+    const el = treeBoxRef.current;
+    if (!el) return;
+    const measure = () => setTreeTop(Math.round(el.getBoundingClientRect().top + window.scrollY));
+    measure();
+    // Banners and toolbar rows come and go above the tree; re-measure when the page changes size.
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, [viewMode, hasPeople, isLoading, displayRootId]);
+
+  // At most one tip at a time, so the tree stays in view on a phone.
+  const showMePrompt = !meId && !promptDismissed && peopleList.length >= 3 && viewMode === 'tree';
+  const tip: 'backup' | 'sample' | 'me' | null = backupReminder && !storageError ? 'backup' : isSample ? 'sample' : showMePrompt ? 'me' : null;
+  const activeMoreItem = MOBILE_MAIN.includes(viewMode) ? null : NAV_ITEMS.find(item => item.mode === viewMode) ?? null;
+
   const isCustomRoot = displayRootId && displayRootId !== rootId && !branchFounders.some(f => f.id === displayRootId);
   const customRootPerson = isCustomRoot ? getPerson(displayRootId) : null;
 
@@ -513,7 +571,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
     <div className="min-h-screen bg-gray-100 text-gray-800 font-sans">
       {/* Top bar: brand, sections, search, data menu, add. */}
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-gray-200">
-        <div className="h-14 md:h-16 px-3 md:px-6 flex items-center gap-2 md:gap-3">
+        <div className="relative h-14 md:h-16 px-3 md:px-6 flex items-center gap-1.5 md:gap-3">
           <button onClick={() => setViewMode('tree')} className="flex items-center gap-2 shrink-0" title="Về cây gia phả">
             <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-red-600 text-white font-bold flex items-center justify-center shadow-sm font-serif">Gia</span>
             <span className="hidden 2xl:block text-left leading-tight">
@@ -522,7 +580,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
             </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-0.5 bg-gray-100 rounded-xl p-1 ml-1" aria-label="Các trang">
+          {hasPeople && <nav className="hidden md:flex items-center gap-0.5 bg-gray-100 rounded-xl p-1 ml-1" aria-label="Các trang">
             {NAV_ITEMS.map(({ mode, label, shortLabel, Icon }) => (
               <button
                 key={mode}
@@ -538,30 +596,41 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 <span className="hidden 2xl:inline">{label}</span>
               </button>
             ))}
-          </nav>
+          </nav>}
 
           <div className="flex-1" />
 
-          <div className="relative" ref={searchContainerRef}>
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <SearchIcon className="h-4 w-4 text-gray-400" />
+          {hasPeople && (
+          <div
+            className={isMobileSearchOpen ? 'absolute inset-0 z-40 bg-white flex items-center gap-2 px-3' : 'relative hidden sm:block'}
+            ref={searchContainerRef}
+          >
+            <div className="relative flex-1">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <SearchIcon className="h-4 w-4 text-gray-400" />
+              </div>
+              <input
+                ref={searchInputRef}
+                type="search"
+                placeholder={`Tìm trong ${peopleList.length} người…`}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }}
+                className={`${isMobileSearchOpen ? 'w-full' : 'w-48 focus:w-64 md:focus:w-72'} pl-9 pr-3 py-2 text-sm rounded-xl bg-gray-100 border border-transparent focus:bg-white focus:border-blue-400 focus:outline-hidden focus:ring-3 focus:ring-blue-300/40 transition-all`}
+                aria-label="Tìm thành viên"
+              />
             </div>
-            <input
-              type="search"
-              placeholder="Tìm người…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-28 sm:w-48 focus:w-56 sm:focus:w-64 md:focus:w-72 pl-9 pr-3 py-2 text-sm rounded-xl bg-gray-100 border border-transparent focus:bg-white focus:border-blue-400 focus:outline-hidden focus:ring-3 focus:ring-blue-300/40 transition-all"
-              aria-label="Tìm thành viên"
-            />
+            {isMobileSearchOpen && (
+              <button onClick={closeSearch} className="px-2 py-2 text-sm font-semibold text-gray-600 rounded-lg hover:bg-gray-100">Đóng</button>
+            )}
             {searchQuery && (
-              <div className="absolute right-0 mt-2 w-[min(90vw,22rem)] rounded-xl bg-white shadow-xl border z-40 max-h-80 overflow-auto modal-panel-in">
+              <div className={`absolute mt-2 rounded-xl bg-white shadow-xl border z-40 max-h-80 overflow-auto modal-panel-in ${isMobileSearchOpen ? 'left-3 right-3 top-full' : 'right-0 w-[min(90vw,22rem)]'}`}>
                 <ul className="py-1">
                   {searchResults.length > 0 ? (
                     searchResults.slice(0, 12).map(person => (
                       <li key={person.id}>
                         <button
-                          onClick={() => { handleNodeClick(person); setSearchQuery(''); }}
+                          onClick={() => { handleNodeClick(person); closeSearch(); }}
                           className="w-full px-3 py-2 text-sm text-left hover:bg-blue-50 flex items-center gap-3"
                         >
                           <PersonAvatar person={person} size="sm" />
@@ -582,6 +651,17 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
               </div>
             )}
           </div>
+          )}
+          {hasPeople && (
+            <button
+              onClick={() => setIsMobileSearchOpen(true)}
+              className="sm:hidden p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition"
+              aria-label="Tìm thành viên"
+              title="Tìm thành viên"
+            >
+              <SearchIcon className="w-5 h-5" />
+            </button>
+          )}
 
           <button
             onClick={handleUndo}
@@ -654,20 +734,52 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
         </div>
       </header>
 
-      {/* Bottom navigation on phones. */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 grid grid-cols-7 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
-        {NAV_ITEMS.map(({ mode, shortLabel, Icon }) => (
+      {/* Bottom navigation on phones: four pages, the rest under "Khác" ("Thêm" would read as "add"). */}
+      {hasPeople && (
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 grid grid-cols-5 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
+        {NAV_ITEMS.filter(item => MOBILE_MAIN.includes(item.mode)).map(({ mode, shortLabel, Icon }) => (
           <button
             key={mode}
             onClick={() => goToView(mode)}
             aria-current={viewMode === mode ? 'page' : undefined}
-            className={`flex flex-col items-center gap-0.5 py-2 text-[10px] font-semibold whitespace-nowrap ${viewMode === mode ? 'text-blue-700' : 'text-gray-500'}`}
+            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${viewMode === mode ? 'text-blue-700' : 'text-gray-500'}`}
           >
-            <span className={`px-3 py-1 rounded-full ${viewMode === mode ? 'bg-blue-100' : ''}`}><Icon className="w-5 h-5" /></span>
+            <span className={`px-3.5 py-1 rounded-full transition-colors ${viewMode === mode ? 'bg-blue-100' : ''}`}><Icon className="w-5 h-5" /></span>
             {shortLabel}
           </button>
         ))}
+        <button
+          onClick={() => setIsMoreOpen(prev => !prev)}
+          aria-expanded={isMoreOpen}
+          aria-haspopup="menu"
+          aria-current={activeMoreItem ? 'page' : undefined}
+          className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${activeMoreItem || isMoreOpen ? 'text-blue-700' : 'text-gray-500'}`}
+        >
+          <span className={`px-3.5 py-1 rounded-full transition-colors ${activeMoreItem ? 'bg-blue-100' : ''}`}>
+            {activeMoreItem ? <activeMoreItem.Icon className="w-5 h-5" /> : <MoreIcon className="w-5 h-5" />}
+          </span>
+          {activeMoreItem ? activeMoreItem.shortLabel : 'Khác'}
+        </button>
       </nav>
+      )}
+      {isMoreOpen && (
+        <>
+          <div className="md:hidden fixed inset-0 z-20 bg-black/20 modal-backdrop-in" onClick={() => setIsMoreOpen(false)} aria-hidden="true" />
+          <div className="md:hidden fixed right-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 w-60 bg-white rounded-2xl shadow-xl border p-1.5 modal-panel-in" role="menu" aria-label="Các trang khác">
+            {NAV_ITEMS.filter(item => !MOBILE_MAIN.includes(item.mode)).map(({ mode, label, Icon }) => (
+              <button
+                key={mode}
+                role="menuitem"
+                onClick={() => goToView(mode)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold ${viewMode === mode ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100'}`}
+              >
+                <Icon className="w-5 h-5" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="px-3 pt-4 pb-24 md:px-8 md:py-5">
         <div className="max-w-full mx-auto">
@@ -700,83 +812,67 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
             </div>
           )}
 
-          {shareInfo && (
-              <div className="mb-4 bg-sky-50 border border-sky-200 text-sky-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p><b>Đang xem "{shareInfo.name}" qua link chia sẻ.</b> Chỉ xem được; số điện thoại, địa chỉ và ngày sinh chi tiết của người còn sống được ẩn.</p>
-                  <button onClick={() => onSwitchSource({ kind: 'local' })} className="bg-white border border-sky-300 hover:bg-sky-100 font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Mở gia phả của tôi</button>
-              </div>
-          )}
-
-          {draft && draftBase && (
-              <div className="mb-4 bg-amber-50 border border-amber-300 text-amber-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="status">
-                  <p><b>Đề xuất chưa gửi:</b> {summarizeChanges(draftBase, draft)}. Những thay đổi này mới chỉ hiện trên máy bạn, cho tới khi được duyệt.</p>
-                  <div className="flex gap-2 shrink-0">
-                    <button onClick={() => setIsProposalOpen(true)} className="bg-amber-600 hover:bg-amber-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Xem và gửi đề xuất</button>
-                    <button
-                      onClick={async () => {
-                        if (await confirm({ title: 'Bỏ các thay đổi chưa gửi?', message: 'Những thay đổi trong đề xuất sẽ mất.', confirmText: 'Bỏ thay đổi', tone: 'danger' })) discardDraft();
-                      }}
-                      className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5 whitespace-nowrap"
-                    >
-                      Bỏ
-                    </button>
-                  </div>
-              </div>
+          {storageError && (
+            <Banner tone="red" role="alert" primary={{ label: 'Tải bản sao lưu', onClick: handleBackup }}>
+              <b>{storageError}</b>
+            </Banner>
           )}
 
           {storageNotice && (
-              <div className={`mb-4 border p-3 rounded-lg shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${storageNotice.tone === 'error' ? 'bg-red-50 border-red-300 text-red-800' : 'bg-amber-50 border-amber-300 text-amber-900'}`} role="alert">
-                  <p className="font-semibold">{storageNotice.message}</p>
-                  <div className="flex gap-2 shrink-0">
-                    {storageNotice.rawKey && (
-                      <button onClick={() => handleDownloadStoredCopy(storageNotice.rawKey!)} className="bg-white border border-current font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Tải bản gốc</button>
-                    )}
-                    {storageNotice.tone === 'warning' && <button onClick={dismissStorageNotice} className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5">Ẩn</button>}
-                  </div>
-              </div>
+            <Banner
+              tone={storageNotice.tone === 'error' ? 'red' : 'amber'}
+              role="alert"
+              primary={storageNotice.rawKey ? { label: 'Tải bản gốc', onClick: () => handleDownloadStoredCopy(storageNotice.rawKey!) } : undefined}
+              secondary={storageNotice.tone === 'warning' ? { label: 'Ẩn', onClick: dismissStorageNotice } : undefined}
+            >
+              <b>{storageNotice.message}</b>
+            </Banner>
           )}
 
-          {isSample && (
-              <div className="mb-4 bg-indigo-50 border border-indigo-200 text-indigo-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p><b>Đang xem gia phả mẫu.</b> Dữ liệu dựng sẵn để thử tính năng — cứ sửa, xoá thoải mái.</p>
-                  <button onClick={handleLeaveSample} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Bắt đầu gia phả của tôi</button>
-              </div>
+          {shareInfo && (
+            <Banner tone="sky" primary={{ label: 'Mở gia phả của tôi', onClick: () => onSwitchSource({ kind: 'local' }) }}>
+              <b>Đang xem "{shareInfo.name}" qua link chia sẻ.</b> Chỉ xem được; số điện thoại, địa chỉ và ngày sinh chi tiết của người còn sống được ẩn.
+            </Banner>
           )}
 
-          {backupReminder && !storageError && (
-              <div className="mb-4 bg-amber-50 border border-amber-200 text-amber-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p>
-                    <b>{lastBackupAt ? 'Đã hơn 30 ngày chưa sao lưu.' : 'Chưa có bản sao lưu nào.'}</b>{' '}
-                    Gia phả chỉ nằm trong trình duyệt này — xoá dữ liệu duyệt web hay hỏng máy là mất hết.
-                  </p>
-                  <div className="flex gap-2 shrink-0">
-                    <button onClick={handleBackup} className="bg-amber-600 hover:bg-amber-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Tải bản sao lưu</button>
-                    <button onClick={snoozeBackup} className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5 whitespace-nowrap">Để sau</button>
-                  </div>
-              </div>
+          {draft && draftBase && (
+            <Banner
+              tone="amber"
+              role="status"
+              primary={{ label: 'Xem và gửi', onClick: () => setIsProposalOpen(true) }}
+              secondary={{
+                label: 'Bỏ',
+                onClick: async () => {
+                  if (await confirm({ title: 'Bỏ các thay đổi chưa gửi?', message: 'Những thay đổi trong đề xuất sẽ mất.', confirmText: 'Bỏ thay đổi', tone: 'danger' })) discardDraft();
+                },
+              }}
+            >
+              <b>Đề xuất chưa gửi:</b> {summarizeChanges(draftBase, draft)}. Những thay đổi này mới chỉ hiện trên máy bạn, cho tới khi được duyệt.
+            </Banner>
           )}
 
-          {!meId && !promptDismissed && peopleList.length >= 3 && viewMode === 'tree' && (
-              <div className="mb-4 bg-violet-50 border border-violet-200 text-violet-900 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p><b>★ Bạn là ai trong gia phả?</b> Chọn chính mình để xem bạn gọi từng người là gì, họ thuộc bên nội hay bên ngoại.</p>
-                  <div className="flex gap-2 shrink-0">
-                    <button onClick={() => goToView('kin')} className="bg-violet-600 hover:bg-violet-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Chọn tôi là…</button>
-                    <button onClick={dismissPrompt} className="font-semibold py-1.5 px-3 rounded-md hover:bg-black/5 whitespace-nowrap">Để sau</button>
-                  </div>
-              </div>
+          {tip === 'backup' && (
+            <Banner tone="amber" primary={{ label: 'Tải bản sao lưu', onClick: handleBackup }} secondary={{ label: 'Để sau', onClick: snoozeBackup }}>
+              <b>{lastBackupAt ? 'Đã hơn 30 ngày chưa sao lưu.' : 'Chưa có bản sao lưu nào.'}</b>{' '}
+              Gia phả chỉ nằm trong trình duyệt này; xoá dữ liệu duyệt web hay hỏng máy là mất hết.
+            </Banner>
           )}
 
-          {storageError && (
-              <div className="mb-4 bg-red-50 border border-red-300 text-red-800 p-3 rounded-lg shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
-                  <p className="font-semibold">{storageError}</p>
-                  <button onClick={handleBackup} className="bg-red-600 hover:bg-red-700 text-white font-bold py-1.5 px-3 rounded-md whitespace-nowrap">Tải bản sao lưu</button>
-              </div>
+          {tip === 'sample' && (
+            <Banner tone="indigo" primary={{ label: 'Bắt đầu gia phả của tôi', onClick: handleLeaveSample }}>
+              <b>Đang xem gia phả mẫu.</b> Cứ sửa, xoá thoải mái để thử tính năng.
+            </Banner>
           )}
 
+          {tip === 'me' && (
+            <Banner tone="violet" primary={{ label: 'Chọn tôi là…', onClick: () => goToView('kin') }} secondary={{ label: 'Để sau', onClick: dismissPrompt }}>
+              <b>★ Bạn là ai trong gia phả?</b> Chọn chính mình để biết bạn gọi từng người là gì.
+            </Banner>
+          )}
 
           {viewMode === 'tree' && peopleList.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-white rounded-xl shadow-xs border p-1 max-w-full overflow-x-auto no-scrollbar md:flex-wrap" role="tablist" aria-label="Nhánh đang xem">
+              <div className="flex items-center gap-1 bg-white rounded-xl shadow-xs border p-1 w-full md:w-auto max-w-full overflow-x-auto no-scrollbar md:flex-wrap" role="tablist" aria-label="Nhánh đang xem">
                 <button
                   onClick={() => setDisplayRootId(rootId)}
                   className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${displayRootId === rootId ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
@@ -810,17 +906,28 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 <LinkIcon className="w-4 h-4" />
                 {isLinkingMode ? 'Hủy chọn' : 'Xác định quan hệ'}
               </button>
-              <div className="flex flex-wrap items-center gap-1 bg-white rounded-xl shadow-xs border p-1" aria-label="Tuỳ chọn hiển thị">
-                {([['showSpouses', 'Vợ/chồng'], ['showAvatars', 'Ảnh'], ['showGenerations', 'Số đời'], ...(meId ? [['showKinship', 'Xưng hô']] as const : [])] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    onClick={() => handleDisplayOptionChange(key)}
-                    aria-pressed={displayOptions[key]}
-                    className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors ${displayOptions[key] ? 'bg-gray-800 text-white' : 'text-gray-500 hover:bg-gray-100'}`}
-                  >
-                    {displayOptions[key] ? '✓ ' : ''}{label}
-                  </button>
-                ))}
+              <div className="relative" ref={displayMenuRef}>
+                <button
+                  onClick={() => setIsDisplayMenuOpen(prev => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={isDisplayMenuOpen}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border shadow-xs transition ${isDisplayMenuOpen ? 'bg-gray-800 border-gray-800 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                  title="Chọn thông tin hiện trên thẻ"
+                >
+                  <SlidersIcon className="w-4 h-4" />
+                  Hiển thị
+                </button>
+                {isDisplayMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-56 rounded-xl shadow-xl bg-white border z-40 p-1.5 modal-panel-in" role="menu" aria-label="Tuỳ chọn hiển thị">
+                    <p className="px-3 pt-1.5 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Hiện trên cây</p>
+                    {([['showSpouses', 'Vợ/chồng'], ['showAvatars', 'Ảnh đại diện'], ['showGenerations', 'Số đời'], ...(meId ? [['showKinship', 'Cách xưng hô']] as const : [])] as const).map(([key, label]) => (
+                      <label key={key} role="menuitemcheckbox" aria-checked={displayOptions[key]} className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-gray-800 hover:bg-gray-100 cursor-pointer">
+                        <input type="checkbox" checked={displayOptions[key]} onChange={() => handleDisplayOptionChange(key)} className="w-4 h-4 accent-blue-600" />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -855,12 +962,17 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                       onImportGedcom={canReplace ? () => handleChooseImport('gedcom') : undefined}
                       onLoadSample={canReplace ? loadSampleData : undefined}
                       onServer={source.kind === 'remote'}
+                      onSignIn={source.kind === 'local' && auth.status === 'ready' && !auth.user ? () => auth.openSignIn() : undefined}
                   />
               ) : <>
               {viewMode === 'tree' && (
                 displayRootId ? (
                    // Fills the rest of the screen under the toolbar; banners float over the canvas.
-                   <div className="relative w-full h-[calc(100dvh-330px)] md:h-[calc(100vh-200px)] min-h-[420px] rounded-xl border shadow-sm overflow-hidden">
+                   <div
+                     ref={treeBoxRef}
+                     className="relative w-full h-[calc(100dvh-330px)] md:h-[calc(100vh-200px)] min-h-[420px] rounded-xl border shadow-sm overflow-hidden [--tree-gap:5.25rem] md:[--tree-gap:1.25rem]"
+                     style={treeTop !== null ? { height: `calc(100dvh - ${treeTop}px - var(--tree-gap))` } : undefined}
+                   >
                         {(isLinkingMode || (highlightPath && highlightPath.length > 1)) && (
                           <div className="absolute top-14 left-1/2 -translate-x-1/2 z-10 max-w-[90%] bg-purple-50/95 border border-purple-300 text-purple-900 px-4 py-2 rounded-full shadow-md flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
                             {isLinkingMode ? (
