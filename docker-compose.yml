@@ -1,0 +1,19 @@
+services:
+  gia-pha:
+    build: .
+    image: gia-pha:local
+    container_name: gia-pha
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8787}:8787"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:8787}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-Gia Phả <no-reply@example.com>}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    volumes:
+      - gia-pha-data:/data
+
+volumes:
+  gia-pha-data:

@@ -3,6 +3,28 @@
   "private": true,
   "version": "2.0.0",
   "description": "Ứng dụng web quản lý gia phả dòng họ: cây gia phả, xưng hô, ngày giỗ âm lịch, mộ phần và nơi thờ tự; máy chủ để cả họ dùng chung có phân quyền.",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/phuongfullstack/family-network.git"
+  },
+  "homepage": "https://github.com/phuongfullstack/family-network#readme",
+  "bugs": {
+    "url": "https://github.com/phuongfullstack/family-network/issues"
+  },
+  "keywords": [
+    "family-tree",
+    "genealogy",
+    "gia-pha",
+    "vietnamese-kinship",
+    "lunar-calendar",
+    "gedcom",
+    "pwa",
+    "self-hosted",
+    "react",
+    "hono",
+    "cloudflare-workers"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.5"

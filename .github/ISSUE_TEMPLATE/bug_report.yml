@@ -1,0 +1,54 @@
+name: Báo lỗi / Bug Report
+description: Báo cáo lỗi hoạt động của ứng dụng hoặc máy chủ / Report a bug in the app or server
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cảm ơn bạn đã báo lỗi! Vui lòng **không** đính kèm dữ liệu gia phả thật hoặc thông tin cá nhân nhạy cảm.
+        Thanks for reporting a bug! Please **do not** attach real family records or sensitive personal information.
+  - type: textarea
+    id: description
+    attributes:
+      label: Mô tả lỗi / Bug Description
+      description: Mô tả ngắn gọn lỗi bạn gặp phải / Briefly describe what happened.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện / Steps to Reproduce
+      placeholder: |
+        1. Mở trang ...
+        2. Nhấn vào ...
+        3. Thấy lỗi ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kết quả mong đợi / Expected Behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Chế độ chạy / Deployment Mode
+      options:
+        - Chỉ trình duyệt (Local / GitHub Pages)
+        - Máy chủ Node.js / Docker
+        - Cloudflare Workers + Durable Objects
+        - Môi trường phát triển (npm run dev)
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Trình duyệt & Thiết bị / Browser & OS
+      placeholder: "Ví dụ: Chrome 130 trên Windows 11, Safari trên iPhone..."
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Ảnh chụp màn hình hoặc log lỗi / Screenshots or Logs
+      description: (Tuỳ chọn) Che mờ thông tin cá nhân trước khi tải lên.

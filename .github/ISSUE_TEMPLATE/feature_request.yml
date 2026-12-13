@@ -1,0 +1,24 @@
+name: Đề xuất tính năng / Feature Request
+description: Góp ý tính năng mới hoặc cải tiến / Suggest a new feature or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Vấn đề hoặc nhu cầu / Problem or Use Case
+      description: Bạn đang gặp khó khăn gì hoặc muốn giải quyết nhu cầu nào? / What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Giải pháp đề xuất / Proposed Solution
+      description: Mô tả cách bạn mong muốn tính năng hoạt động / Describe how you envision this working.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Ngữ cảnh bổ sung / Additional Context
+      description: Ví dụ minh họa, ảnh phác thảo, hoặc quy ước gia phả vùng miền (nếu liên quan).

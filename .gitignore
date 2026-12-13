@@ -18,6 +18,7 @@ data/
 .env
 .dev.vars
 .wrangler/
+.worktrees/
 
 # Editor directories and files
 .vscode/*

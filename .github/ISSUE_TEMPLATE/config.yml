@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Báo cáo lỗ hổng bảo mật / Report a Security Vulnerability
+    url: https://github.com/phuongfullstack/family-network/security/advisories/new
+    about: Vui lòng báo cáo riêng tư thay vì mở Issue công khai / Please report security issues privately.
