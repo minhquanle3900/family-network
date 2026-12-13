@@ -13,7 +13,7 @@
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: var(--color-slate-200, currentcolor);
+    border-color: var(--color-zinc-200, currentcolor);
   }
 
   html {
@@ -30,35 +30,34 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-slate-400);
+    color: var(--color-zinc-400);
   }
 }
 
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #fafafa;
+  color: #18181b;
 }
 
-/* Crisp React Flow controls matching the Clean Modern SaaS aesthetic */
+/* Crisp React Flow controls */
 .react-flow__controls {
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08) !important;
-  border: 1px solid #e2e8f0 !important;
-  border-radius: 12px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06) !important;
+  border: 1px solid #e4e4e7 !important;
+  border-radius: 10px !important;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.94) !important;
-  backdrop-filter: blur(8px);
+  background: #ffffff !important;
 }
 .react-flow__controls-button {
   background: transparent !important;
-  border-bottom: 1px solid #f1f5f9 !important;
-  color: #475569 !important;
-  width: 32px !important;
-  height: 32px !important;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  border-bottom: 1px solid #f4f4f5 !important;
+  color: #52525b !important;
+  width: 30px !important;
+  height: 30px !important;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 .react-flow__controls-button:hover {
-  background: #f1f5f9 !important;
-  color: #0f766e !important;
+  background: #f4f4f5 !important;
+  color: #18181b !important;
 }
 .react-flow__controls-button:last-child {
   border-bottom: none !important;

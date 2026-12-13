@@ -1,10 +1,11 @@
 # Gia Phả Dòng Họ / Vietnamese Family Tree
 
 [![CI](https://github.com/phuongfullstack/family-network/actions/workflows/ci.yml/badge.svg)](https://github.com/phuongfullstack/family-network/actions/workflows/ci.yml)
+[![Deploy Cloudflare](https://github.com/phuongfullstack/family-network/actions/workflows/deploy-cloudflare.yml/badge.svg)](https://github.com/phuongfullstack/family-network/actions/workflows/deploy-cloudflare.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.5-339933.svg)](package.json)
 
-[Tiếng Việt](#tiếng-việt) | [English](#english)
+[Tiếng Việt](#tiếng-việt) | [English](#english) | [Bản dùng thử trực tuyến (Live Demo)](https://family-network.phuongfullstack.workers.dev)
 
 ![Cây gia phả mẫu](docs/images/cay-gia-pha-mau.jpg)
 
@@ -65,12 +66,12 @@ docker compose logs -f
 **Hoặc dùng Docker CLI trực tiếp:**
 
 ```bash
-docker build -t gia-pha:local .
-docker run -d --name gia-pha \
+docker build -t family-network:local .
+docker run -d --name family-network \
   -p 8787:8787 \
-  -v gia-pha-data:/data \
+  -v family-network-data:/data \
   -e APP_URL=http://localhost:8787 \
-  gia-pha:local
+  family-network:local
 ```
 
 > Khi chạy sau reverse proxy có HTTPS (Nginx, Caddy), đổi `-p 127.0.0.1:8787:8787`, đặt `APP_URL=https://ten-mien-cua-ban` và `TRUST_PROXY=1`. Xem chi tiết cấu hình và sao lưu tại [docs/may-chu.md](docs/may-chu.md).
@@ -80,8 +81,8 @@ docker run -d --name gia-pha \
 | Hình thức | Phù hợp cho | Tài liệu |
 | --- | --- | --- |
 | **Trình duyệt / GitHub Pages** | Dùng cá nhân hoặc gia đình nhỏ, lưu trên máy | [docs/phat-trien.md](docs/phat-trien.md) |
-| **Node.js / Docker** | Tự vận hành máy chủ riêng (SQLite + SMTP) | [docs/may-chu.md](docs/may-chu.md) |
-| **Cloudflare Workers + Durable Objects** | Triển khai serverless (`npm run cf:deploy`) | [docs/cloudflare.md](docs/cloudflare.md) |
+| **Node.js / Docker Compose** | Tự vận hành máy chủ riêng (SQLite + SMTP) | [docs/may-chu.md](docs/may-chu.md) |
+| **Cloudflare Workers + Durable Objects** | Triển khai miễn phí hoặc Paid, hỗ trợ CI/CD GitHub Actions (`npm run cf:deploy`) | [docs/cloudflare.md](docs/cloudflare.md) |
 
 ### Tài liệu
 
@@ -156,12 +157,12 @@ docker compose logs -f
 **Or using Docker CLI directly:**
 
 ```bash
-docker build -t gia-pha:local .
-docker run -d --name gia-pha \
+docker build -t family-network:local .
+docker run -d --name family-network \
   -p 8787:8787 \
-  -v gia-pha-data:/data \
+  -v family-network-data:/data \
   -e APP_URL=http://localhost:8787 \
-  gia-pha:local
+  family-network:local
 ```
 
 > Behind an HTTPS reverse proxy (Nginx, Caddy), bind `-p 127.0.0.1:8787:8787` and set `APP_URL=https://your-domain` and `TRUST_PROXY=1`. See [docs/may-chu.md](docs/may-chu.md) for full configuration and backup instructions.
@@ -171,8 +172,8 @@ docker run -d --name gia-pha \
 | Mode | Best For | Docs (Vietnamese) |
 | --- | --- | --- |
 | **Browser-only / GitHub Pages** | Personal or offline local-first usage | [docs/phat-trien.md](docs/phat-trien.md) |
-| **Node.js / Docker** | Self-hosted VPS with SQLite & SMTP | [docs/may-chu.md](docs/may-chu.md) |
-| **Cloudflare Workers + Durable Objects** | Serverless hosting (`npm run cf:deploy`) | [docs/cloudflare.md](docs/cloudflare.md) |
+| **Node.js / Docker Compose** | Self-hosted VPS with SQLite & SMTP | [docs/may-chu.md](docs/may-chu.md) |
+| **Cloudflare Workers + Durable Objects** | Serverless hosting (Free & Paid tiers) with GitHub Actions CI/CD (`npm run cf:deploy`) | [docs/cloudflare.md](docs/cloudflare.md) |
 
 ### Contributing, Conduct & Security
 

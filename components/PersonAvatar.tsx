@@ -21,7 +21,7 @@ const PersonAvatar: React.FC<{ person: Person; size?: keyof typeof SIZES; ring?:
   // Remembers which address failed, so a new photo is tried again.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const showPhoto = !!person.photoUrl && failedUrl !== person.photoUrl;
-  const tint = person.gender === Gender.Male ? 'bg-sky-100 text-sky-700' : person.gender === Gender.Female ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600';
+  const tint = person.gender === Gender.Male ? 'bg-zinc-100 text-zinc-700' : person.gender === Gender.Female ? 'bg-stone-100 text-stone-700' : 'bg-zinc-100 text-zinc-600';
   const base = `${SIZES[size]} rounded-full shrink-0 object-cover ${ring ? 'ring-4 ring-white shadow-md' : ''} ${deceased ? 'grayscale' : ''} ${className}`;
   return showPhoto ? (
     <img src={person.photoUrl} alt={person.name} className={base} onError={() => setFailedUrl(person.photoUrl ?? null)} />
