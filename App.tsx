@@ -40,14 +40,13 @@ import { ReadOnlyContext } from './components/family/access';
 import { useAuth } from './hooks/useAuth';
 import { summarizeChanges } from './utils/changes';
 import { describeMembership } from './utils/permissions';
+import { parseViewFromPath, pathForView, ViewMode } from './utils/routes';
 
 // Leaflet is loaded only when the map view is opened.
 const MapView = lazy(() => import('./components/map/MapView'));
 // Only members of a family on the server need these.
 const FamilyPanel = lazy(() => import('./components/family/FamilyPanel'));
 const ProposalDialog = lazy(() => import('./components/family/ProposalDialog'));
-
-type ViewMode = 'tree' | 'kin' | 'list' | 'events' | 'timeline' | 'dashboard' | 'map';
 
 /** Pages with their own slot in the phone's bottom bar; the rest sit under "Khác". */
 const MOBILE_MAIN: ViewMode[] = ['tree', 'kin', 'events', 'list'];
@@ -138,7 +137,29 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
   const [isDisplayMenuOpen, setIsDisplayMenuOpen] = useState(false);
   const displayMenuRef = useRef<HTMLDivElement>(null);
 
-  const [viewMode, setViewMode] = useState<ViewMode>('tree');
+  const [viewMode, setViewModeState] = useState<ViewMode>(() => parseViewFromPath(window.location.pathname));
+  const setViewMode = useCallback((mode: ViewMode) => {
+    setViewModeState(mode);
+    const nextPath = pathForView(mode, window.location.pathname);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(window.history.state, '', `${nextPath}${window.location.search}`);
+    }
+  }, []);
+  useEffect(() => {
+    const onPopState = () => setViewModeState(parseViewFromPath(window.location.pathname));
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  useEffect(() => {
+    const nav = NAV_ITEMS.find((item) => item.mode === viewMode);
+    document.title = viewMode === 'tree' || !nav ? 'Gia Phả Dòng Họ' : `${nav.label} · Gia Phả Dòng Họ`;
+  }, [viewMode]);
+  const viewHref = (mode: ViewMode) => `${pathForView(mode, window.location.pathname)}${window.location.search}`;
+  const onNavLinkClick = (mode: ViewMode) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    goToView(mode);
+  };
   const [mapFocusPersonId, setMapFocusPersonId] = useState<string | null>(null);
   /** Person whose grave the map should start marking ("Đánh dấu mộ trên bản đồ"). */
   const [mapMarkPersonId, setMapMarkPersonId] = useState<string | null>(null);
@@ -572,7 +593,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
       {/* Top bar: brand, sections, search, data menu, add. */}
       <header className="sticky top-0 z-30 bg-white border-b border-zinc-200">
         <div className="relative h-14 px-3 md:px-6 flex items-center gap-1.5 md:gap-3">
-          <button onClick={() => setViewMode('tree')} className="flex items-center gap-2.5 shrink-0" title="Về cây gia phả">
+          <a href={viewHref('tree')} onClick={onNavLinkClick('tree')} className="flex items-center gap-2.5 shrink-0" title="Về cây gia phả">
             <span className="w-8 h-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center">
               <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="12" cy="5" r="2.2" /><circle cx="6.5" cy="18" r="2.2" /><circle cx="17.5" cy="18" r="2.2" />
@@ -583,13 +604,14 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
               <span className="block text-sm font-semibold tracking-tight text-zinc-900">Gia phả</span>
               <span className="block text-xs text-zinc-500 max-w-[10rem] truncate">{rootPerson ? `Dòng họ ${rootPerson.name}` : 'Dòng họ'}</span>
             </span>
-          </button>
+          </a>
 
           {hasPeople && <nav className="hidden md:flex items-center gap-0.5 bg-zinc-100 rounded-lg p-0.5 ml-1" aria-label="Các trang">
             {NAV_ITEMS.map(({ mode, label, shortLabel, Icon }) => (
-              <button
+              <a
                 key={mode}
-                onClick={() => goToView(mode)}
+                href={viewHref(mode)}
+                onClick={onNavLinkClick(mode)}
                 aria-current={viewMode === mode ? 'page' : undefined}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-medium whitespace-nowrap transition-colors ${viewMode === mode ? 'bg-white text-zinc-950 shadow-2xs ring-1 ring-zinc-200/80' : 'text-zinc-600 hover:text-zinc-900'}`}
                 title={label}
@@ -599,7 +621,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 {/* Short names from 1280 px, full names where there is room for seven of them. */}
                 <span className="hidden xl:inline 2xl:hidden">{shortLabel}</span>
                 <span className="hidden 2xl:inline">{label}</span>
-              </button>
+              </a>
             ))}
           </nav>}
 
@@ -743,15 +765,16 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
       {hasPeople && (
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-zinc-200 grid grid-cols-5 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
         {NAV_ITEMS.filter(item => MOBILE_MAIN.includes(item.mode)).map(({ mode, shortLabel, Icon }) => (
-          <button
+          <a
             key={mode}
-            onClick={() => goToView(mode)}
+            href={viewHref(mode)}
+            onClick={onNavLinkClick(mode)}
             aria-current={viewMode === mode ? 'page' : undefined}
             className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium whitespace-nowrap ${viewMode === mode ? 'text-zinc-950' : 'text-zinc-500'}`}
           >
             <span className={`px-3 py-1 rounded-md transition-colors ${viewMode === mode ? 'bg-zinc-100' : ''}`}><Icon className="w-5 h-5" /></span>
             {shortLabel}
-          </button>
+          </a>
         ))}
         <button
           onClick={() => setIsMoreOpen(prev => !prev)}
@@ -772,15 +795,16 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
           <div className="md:hidden fixed inset-0 z-20 bg-black/20 modal-backdrop-in" onClick={() => setIsMoreOpen(false)} aria-hidden="true" />
           <div className="md:hidden fixed right-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 w-60 bg-white rounded-2xl shadow-xl border p-1.5 modal-panel-in" role="menu" aria-label="Các trang khác">
             {NAV_ITEMS.filter(item => !MOBILE_MAIN.includes(item.mode)).map(({ mode, label, Icon }) => (
-              <button
+              <a
                 key={mode}
+                href={viewHref(mode)}
                 role="menuitem"
-                onClick={() => goToView(mode)}
+                onClick={onNavLinkClick(mode)}
                 className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium ${viewMode === mode ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-600 hover:bg-zinc-50'}`}
               >
                 <Icon className="w-5 h-5" />
                 {label}
-              </button>
+              </a>
             ))}
           </div>
         </>
