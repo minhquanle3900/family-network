@@ -568,25 +568,30 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
 
   return (
     <ReadOnlyContext.Provider value={readOnly}>
-    <div className="min-h-screen bg-gray-100 text-gray-800 font-sans">
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans">
       {/* Top bar: brand, sections, search, data menu, add. */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-gray-200">
+      <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/80">
         <div className="relative h-14 md:h-16 px-3 md:px-6 flex items-center gap-1.5 md:gap-3">
-          <button onClick={() => setViewMode('tree')} className="flex items-center gap-2 shrink-0" title="Về cây gia phả">
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-red-600 text-white font-bold flex items-center justify-center shadow-sm font-serif">Gia</span>
+          <button onClick={() => setViewMode('tree')} className="flex items-center gap-2.5 shrink-0 group" title="Về cây gia phả">
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shadow-sm shadow-teal-900/15 group-hover:shadow-md transition">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="5" r="2.3" /><circle cx="6.5" cy="18" r="2.3" /><circle cx="17.5" cy="18" r="2.3" />
+                <path d="M12 7.3V12m0 0H6.5v3.7M12 12h5.5v3.7" />
+              </svg>
+            </span>
             <span className="hidden 2xl:block text-left leading-tight">
-              <span className="block font-bold text-gray-900">Gia phả</span>
-              <span className="block text-xs text-gray-500 max-w-[10rem] truncate">{rootPerson ? `Dòng họ ${rootPerson.name}` : 'Dòng họ'}</span>
+              <span className="block font-bold tracking-tight text-slate-900">Gia phả</span>
+              <span className="block text-xs text-slate-500 max-w-[10rem] truncate">{rootPerson ? `Dòng họ ${rootPerson.name}` : 'Dòng họ'}</span>
             </span>
           </button>
 
-          {hasPeople && <nav className="hidden md:flex items-center gap-0.5 bg-gray-100 rounded-xl p-1 ml-1" aria-label="Các trang">
+          {hasPeople && <nav className="hidden md:flex items-center gap-0.5 bg-slate-100/90 border border-slate-200/60 rounded-xl p-1 ml-1" aria-label="Các trang">
             {NAV_ITEMS.map(({ mode, label, shortLabel, Icon }) => (
               <button
                 key={mode}
                 onClick={() => goToView(mode)}
                 aria-current={viewMode === mode ? 'page' : undefined}
-                className={`flex items-center gap-1.5 px-2.5 xl:px-2 2xl:px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition ${viewMode === mode ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'}`}
+                className={`flex items-center gap-1.5 px-2.5 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${viewMode === mode ? 'bg-white text-teal-700 shadow-xs ring-1 ring-slate-200/70' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}
                 title={label}
                 aria-label={label}
               >
@@ -616,7 +621,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }}
-                className={`${isMobileSearchOpen ? 'w-full' : 'w-48 focus:w-64 md:focus:w-72'} pl-9 pr-3 py-2 text-sm rounded-xl bg-gray-100 border border-transparent focus:bg-white focus:border-blue-400 focus:outline-hidden focus:ring-3 focus:ring-blue-300/40 transition-all`}
+                className={`${isMobileSearchOpen ? 'w-full' : 'w-48 focus:w-64 md:focus:w-72'} pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-100/90 border border-transparent focus:bg-white focus:border-teal-500 focus:outline-hidden focus:ring-3 focus:ring-teal-500/20 transition-all`}
                 aria-label="Tìm thành viên"
               />
             </div>
@@ -631,7 +636,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                       <li key={person.id}>
                         <button
                           onClick={() => { handleNodeClick(person); closeSearch(); }}
-                          className="w-full px-3 py-2 text-sm text-left hover:bg-blue-50 flex items-center gap-3"
+                          className="w-full px-3 py-2 text-sm text-left hover:bg-teal-50/70 flex items-center gap-3 transition-colors"
                         >
                           <PersonAvatar person={person} size="sm" />
                           <span className="min-w-0">
@@ -724,7 +729,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
           {!readOnly && (
             <button
               onClick={handleOpenAddForm}
-              className="bg-blue-600 text-white font-semibold p-2 md:p-2.5 lg:px-4 lg:py-2 rounded-xl shadow-sm hover:bg-blue-700 transition flex items-center gap-1.5 whitespace-nowrap"
+              className="bg-teal-600 text-white font-semibold p-2 md:p-2.5 lg:px-4 lg:py-2 rounded-xl shadow-xs shadow-teal-900/10 hover:bg-teal-700 active:scale-[0.98] transition flex items-center gap-1.5 whitespace-nowrap"
               title="Thêm thành viên"
             >
               <PlusIcon className="w-5 h-5" />
@@ -736,15 +741,15 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
 
       {/* Bottom navigation on phones: four pages, the rest under "Khác" ("Thêm" would read as "add"). */}
       {hasPeople && (
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 grid grid-cols-5 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/80 grid grid-cols-5 pb-[env(safe-area-inset-bottom)]" aria-label="Các trang">
         {NAV_ITEMS.filter(item => MOBILE_MAIN.includes(item.mode)).map(({ mode, shortLabel, Icon }) => (
           <button
             key={mode}
             onClick={() => goToView(mode)}
             aria-current={viewMode === mode ? 'page' : undefined}
-            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${viewMode === mode ? 'text-blue-700' : 'text-gray-500'}`}
+            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${viewMode === mode ? 'text-teal-700' : 'text-slate-500'}`}
           >
-            <span className={`px-3.5 py-1 rounded-full transition-colors ${viewMode === mode ? 'bg-blue-100' : ''}`}><Icon className="w-5 h-5" /></span>
+            <span className={`px-3.5 py-1 rounded-full transition-colors ${viewMode === mode ? 'bg-teal-50' : ''}`}><Icon className="w-5 h-5" /></span>
             {shortLabel}
           </button>
         ))}
@@ -753,9 +758,9 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
           aria-expanded={isMoreOpen}
           aria-haspopup="menu"
           aria-current={activeMoreItem ? 'page' : undefined}
-          className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${activeMoreItem || isMoreOpen ? 'text-blue-700' : 'text-gray-500'}`}
+          className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${activeMoreItem || isMoreOpen ? 'text-teal-700' : 'text-slate-500'}`}
         >
-          <span className={`px-3.5 py-1 rounded-full transition-colors ${activeMoreItem ? 'bg-blue-100' : ''}`}>
+          <span className={`px-3.5 py-1 rounded-full transition-colors ${activeMoreItem ? 'bg-teal-50' : ''}`}>
             {activeMoreItem ? <activeMoreItem.Icon className="w-5 h-5" /> : <MoreIcon className="w-5 h-5" />}
           </span>
           {activeMoreItem ? activeMoreItem.shortLabel : 'Khác'}
@@ -771,7 +776,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 key={mode}
                 role="menuitem"
                 onClick={() => goToView(mode)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold ${viewMode === mode ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100'}`}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold ${viewMode === mode ? 'bg-teal-50 text-teal-700' : 'text-slate-700 hover:bg-slate-100'}`}
               >
                 <Icon className="w-5 h-5" />
                 {label}
@@ -785,30 +790,30 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
         <div className="max-w-full mx-auto">
           {/* The welcome screen has its own heading while the tree is empty. */}
           {peopleList.length > 0 && (
-            <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="text-xl md:text-3xl font-bold text-gray-800">
+            <header className="mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
                 {rootPerson ? `Gia phả dòng họ ${rootPerson.name}` : 'Gia phả dòng họ'}
               </h1>
-              <p className="text-sm text-gray-500">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-white border border-slate-200/80 px-2.5 py-0.5 rounded-full">
                 {peopleList.length} thành viên · {generationCount} đời{branchFounders.length > 0 && ` · ${branchFounders.length} chi`}
-              </p>
+              </span>
             </header>
           )}
 
           {remoteInfo && (
-            <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 text-sky-900 border border-sky-200 font-semibold max-w-full">
+            <div className="mb-3.5 flex flex-wrap items-center gap-2 text-sm">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-900 border border-teal-200/80 font-semibold max-w-full">
                 <span aria-hidden="true">☁</span>
                 <span className="truncate">{remoteInfo.name}</span>
-                <span className="font-normal text-sky-700 whitespace-nowrap">· {describeMembership(remoteInfo.membership)}</span>
+                <span className="font-normal text-teal-700 whitespace-nowrap">· {describeMembership(remoteInfo.membership)}</span>
               </span>
-              <button onClick={() => setPanelTab('members')} className="px-2.5 py-1 rounded-full border bg-white hover:bg-gray-50 font-semibold text-gray-700">Thành viên</button>
-              <button onClick={() => setPanelTab('proposals')} className="px-2.5 py-1 rounded-full border bg-white hover:bg-gray-50 font-semibold text-gray-700">
+              <button onClick={() => setPanelTab('members')} className="px-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition">Thành viên</button>
+              <button onClick={() => setPanelTab('proposals')} className="px-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition">
                 Đề xuất
                 {remoteInfo.pendingProposals > 0 && remoteInfo.membership.role !== 'viewer' && <span className="ml-1.5 px-1.5 rounded-full bg-amber-500 text-white text-xs">{remoteInfo.pendingProposals}</span>}
               </button>
-              <button onClick={() => setPanelTab('history')} className="px-2.5 py-1 rounded-full border bg-white hover:bg-gray-50 font-semibold text-gray-700">Nhật ký</button>
-              {remoteInfo.membership.role === 'viewer' && <span className="text-xs text-gray-500">Bạn có quyền xem; thay đổi sẽ được gửi thành đề xuất để duyệt.</span>}
+              <button onClick={() => setPanelTab('history')} className="px-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition">Nhật ký</button>
+              {remoteInfo.membership.role === 'viewer' && <span className="text-xs text-slate-500">Bạn có quyền xem; thay đổi sẽ được gửi thành đề xuất để duyệt.</span>}
             </div>
           )}
 
@@ -872,10 +877,10 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
 
           {viewMode === 'tree' && peopleList.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-white rounded-xl shadow-xs border p-1 w-full md:w-auto max-w-full overflow-x-auto no-scrollbar md:flex-wrap" role="tablist" aria-label="Nhánh đang xem">
+              <div className="flex items-center gap-1 bg-white rounded-xl shadow-2xs border border-slate-200/90 p-1 w-full md:w-auto max-w-full overflow-x-auto no-scrollbar md:flex-wrap" role="tablist" aria-label="Nhánh đang xem">
                 <button
                   onClick={() => setDisplayRootId(rootId)}
-                  className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${displayRootId === rootId ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+                  className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${displayRootId === rootId ? 'bg-teal-600 text-white shadow-2xs' : 'text-slate-700 hover:bg-slate-100'}`}
                 >
                   Toàn bộ
                 </button>
@@ -884,23 +889,23 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                     key={founder.id}
                     onClick={() => setDisplayRootId(founder.id)}
                     title={`${founder.branch}: nhánh của ${founder.name}`}
-                    className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${displayRootId === founder.id ? 'bg-indigo-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+                    className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${displayRootId === founder.id ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-700 hover:bg-slate-100'}`}
                   >
                     {founder.branch}
-                    <span className={`ml-1 font-normal ${displayRootId === founder.id ? 'text-indigo-100' : 'text-gray-400'}`}>· {founder.name}</span>
+                    <span className={`ml-1 font-normal ${displayRootId === founder.id ? 'text-indigo-100' : 'text-slate-400'}`}>· {founder.name}</span>
                   </button>
                 ))}
                 {customRootPerson && (
-                  <span className="flex items-center gap-1 pl-3 pr-1 py-1 text-sm font-semibold rounded-lg bg-cyan-600 text-white">
+                  <span className="flex items-center gap-1 pl-3 pr-1 py-1 text-sm font-semibold rounded-lg bg-teal-700 text-white">
                     <SubtreeIcon className="w-4 h-4" />
                     Nhánh: {customRootPerson.name}
-                    <button onClick={() => setDisplayRootId(rootId)} className="ml-1 px-1.5 rounded hover:bg-cyan-700" aria-label="Bỏ xem nhánh">✕</button>
+                    <button onClick={() => setDisplayRootId(rootId)} className="ml-1 px-1.5 rounded hover:bg-teal-800" aria-label="Bỏ xem nhánh">✕</button>
                   </span>
                 )}
               </div>
               <button
                 onClick={isLinkingMode ? cancelLinking : handleStartLinking}
-                className={`ml-auto flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border shadow-xs transition ${isLinkingMode ? 'bg-purple-600 border-purple-600 text-white hover:bg-purple-700' : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'}`}
+                className={`ml-auto flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold border shadow-2xs transition ${isLinkingMode ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700' : 'bg-white text-indigo-700 border-indigo-200/90 hover:bg-indigo-50/70'}`}
                 title="Bấm lần lượt 2 người trên cây để xem cách xưng hô và đường liên hệ"
               >
                 <LinkIcon className="w-4 h-4" />
@@ -911,18 +916,18 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                   onClick={() => setIsDisplayMenuOpen(prev => !prev)}
                   aria-haspopup="menu"
                   aria-expanded={isDisplayMenuOpen}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border shadow-xs transition ${isDisplayMenuOpen ? 'bg-gray-800 border-gray-800 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold border shadow-2xs transition ${isDisplayMenuOpen ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'}`}
                   title="Chọn thông tin hiện trên thẻ"
                 >
                   <SlidersIcon className="w-4 h-4" />
                   Hiển thị
                 </button>
                 {isDisplayMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-xl shadow-xl bg-white border z-40 p-1.5 modal-panel-in" role="menu" aria-label="Tuỳ chọn hiển thị">
-                    <p className="px-3 pt-1.5 pb-1 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Hiện trên cây</p>
+                  <div className="absolute right-0 mt-2 w-56 rounded-xl shadow-xl shadow-slate-900/10 bg-white border border-slate-200/90 z-40 p-1.5 modal-panel-in" role="menu" aria-label="Tuỳ chọn hiển thị">
+                    <p className="px-3 pt-1.5 pb-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Hiện trên cây</p>
                     {([['showSpouses', 'Vợ/chồng'], ['showAvatars', 'Ảnh đại diện'], ['showGenerations', 'Số đời'], ...(meId ? [['showKinship', 'Cách xưng hô']] as const : [])] as const).map(([key, label]) => (
-                      <label key={key} role="menuitemcheckbox" aria-checked={displayOptions[key]} className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-gray-800 hover:bg-gray-100 cursor-pointer">
-                        <input type="checkbox" checked={displayOptions[key]} onChange={() => handleDisplayOptionChange(key)} className="w-4 h-4 accent-blue-600" />
+                      <label key={key} role="menuitemcheckbox" aria-checked={displayOptions[key]} className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-800 hover:bg-slate-100 cursor-pointer">
+                        <input type="checkbox" checked={displayOptions[key]} onChange={() => handleDisplayOptionChange(key)} className="w-4 h-4 accent-teal-600" />
                         {label}
                       </label>
                     ))}

@@ -63,8 +63,11 @@ const lunarDeathLabel = (person: Person) => {
 /** "Đời N" marker drawn at the left of each generation row. */
 const GenerationLabel: React.FC<{ data: { label: string; count: number } }> = ({ data }) => (
   <div className="flex flex-col items-end pointer-events-none select-none">
-    <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-sm font-bold shadow-sm border border-amber-200">{data.label}</span>
-    <span className="mt-1 text-[11px] text-gray-400">{data.count} người</span>
+    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 text-slate-800 text-xs font-bold shadow-xs border border-slate-200/90">
+      <span className="w-1.5 h-1.5 rounded-full bg-teal-500" aria-hidden="true" />
+      {data.label}
+    </span>
+    <span className="mt-1 text-[11px] text-slate-400 font-medium">{data.count} người</span>
   </div>
 );
 
@@ -367,19 +370,19 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) focusPerson(results[0]); }}
               placeholder={`Tìm trên cây (${visibleCount} người)…`}
-              className="w-full rounded-lg border border-gray-300 bg-white/95 shadow-sm px-3 py-2 text-sm focus:outline-hidden focus:border-blue-400 focus:ring-3 focus:ring-blue-300/50"
+              className="w-full rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-sm px-3.5 py-2 text-sm text-slate-800 focus:outline-hidden focus:border-teal-500 focus:ring-3 focus:ring-teal-500/20 transition"
               aria-label="Tìm người trên cây"
             />
             {query && (
-              <ul className="absolute mt-1 w-full bg-white rounded-lg shadow-lg border max-h-72 overflow-auto">
-                {results.length === 0 && <li className="px-3 py-2 text-sm text-gray-500">Không có trên cây đang xem (thử "Toàn bộ" hoặc mở nhánh đang thu gọn).</li>}
+              <ul className="absolute mt-1.5 w-full bg-white rounded-xl shadow-xl shadow-slate-900/10 border border-slate-200/90 max-h-72 overflow-auto py-1">
+                {results.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Không có trên cây đang xem (thử "Toàn bộ" hoặc mở nhánh đang thu gọn).</li>}
                 {results.map((p) => (
                   <li key={p.id}>
-                    <button onClick={() => focusPerson(p)} className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-blue-50">
+                    <button onClick={() => focusPerson(p)} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-teal-50/70 transition-colors">
                       <PersonAvatar person={p} size="sm" />
                       <span className="min-w-0">
-                        <span className="block font-medium truncate">{p.name}</span>
-                        <span className="block text-xs text-gray-500">{lifeYears(p)}</span>
+                        <span className="block font-semibold text-slate-800 truncate">{p.name}</span>
+                        <span className="block text-xs text-slate-500">{lifeYears(p)}</span>
                       </span>
                     </button>
                   </li>
@@ -391,25 +394,25 @@ const ReactFlowFamilyTree: React.FC<ReactFlowFamilyTreeProps> = ({
 
         <Panel position="top-right" className="flex gap-2">
           {collapsed.size > 0 && (
-            <button onClick={() => setCollapsed(new Set())} className="px-3 py-2 rounded-lg bg-white shadow-sm border text-sm font-semibold text-gray-700 hover:bg-gray-50">
+            <button onClick={() => setCollapsed(new Set())} className="px-3 py-2 rounded-xl bg-white/95 backdrop-blur-md shadow-sm border border-slate-200/90 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">
               Mở tất cả nhánh ({collapsed.size})
             </button>
           )}
           {meId && graph.positions[meId] && (
-            <button onClick={() => focusPerson(people[meId])} className="px-3 py-2 rounded-lg bg-white shadow-sm border border-emerald-200 text-sm font-semibold text-emerald-700 hover:bg-emerald-50" title="Đưa cây về chỗ bạn">
+            <button onClick={() => focusPerson(people[meId])} className="px-3 py-2 rounded-xl bg-white/95 backdrop-blur-md shadow-sm border border-teal-200 text-sm font-semibold text-teal-700 hover:bg-teal-50 transition" title="Đưa cây về chỗ bạn">
               Tôi ở đâu?
             </button>
           )}
-          <button onClick={() => fitView({ padding: 0.12, duration: 400 })} className="px-3 py-2 rounded-lg bg-white shadow-sm border text-sm font-semibold text-gray-700 hover:bg-gray-50">
+          <button onClick={() => fitView({ padding: 0.12, duration: 400 })} className="px-3 py-2 rounded-xl bg-white/95 backdrop-blur-md shadow-sm border border-slate-200/90 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">
             Xem toàn cây
           </button>
         </Panel>
 
-        <Panel position="bottom-center" className="flex flex-wrap gap-x-4 gap-y-1 items-center bg-white/90 rounded-full shadow-sm border px-4 py-1.5 text-xs text-gray-600">
+        <Panel position="bottom-center" className="flex flex-wrap gap-x-4 gap-y-1 items-center bg-white/90 backdrop-blur-md rounded-full shadow-sm border border-slate-200/80 px-4 py-1.5 text-xs text-slate-600">
           <LegendLine color="#94a3b8" label="Con ruột" />
           <LegendLine color="#10b981" dashed label="Con nuôi" />
           {displayOptions.showSpouses && <LegendLine color="#f43f5e" dashed label="Vợ chồng" />}
-          <span className="hidden md:inline text-gray-400">· Bấm vào thẻ để xem hồ sơ · di chuột để thao tác nhanh</span>
+          <span className="hidden md:inline text-slate-400">· Bấm vào thẻ để xem hồ sơ · di chuột để thao tác nhanh</span>
         </Panel>
       </ReactFlow>
       </TreeExportContext.Provider>

@@ -68,7 +68,7 @@ const Modal: React.FC<ModalProps> = ({ open, onClose, title, subtitle, header, f
 
   return createPortal(
     <div
-      className="fixed inset-0 flex items-end md:items-center justify-center md:p-6 bg-slate-900/50 backdrop-blur-[2px] modal-backdrop-in"
+      className="fixed inset-0 flex items-end md:items-center justify-center md:p-6 bg-slate-950/45 backdrop-blur-[3px] modal-backdrop-in"
       style={{ zIndex: layer }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
@@ -78,24 +78,24 @@ const Modal: React.FC<ModalProps> = ({ open, onClose, title, subtitle, header, f
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
-        className={`relative w-full ${SIZES[size]} max-h-[94vh] md:max-h-[90vh] flex flex-col bg-white shadow-2xl rounded-t-2xl md:rounded-2xl overflow-hidden outline-none modal-panel-in`}
+        className={`relative w-full ${SIZES[size]} max-h-[94vh] md:max-h-[90vh] flex flex-col bg-white shadow-2xl shadow-slate-950/20 ring-1 ring-slate-900/5 rounded-t-2xl md:rounded-2xl overflow-hidden outline-none modal-panel-in`}
       >
         {/* Drag handle look on phones, where the dialog is a bottom sheet. */}
-        <span className="md:hidden absolute top-1.5 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-gray-300 z-10" aria-hidden="true" />
+        <span className="md:hidden absolute top-1.5 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-slate-300 z-10" aria-hidden="true" />
         {header ?? (
-          <div className="flex items-start gap-3 px-5 md:px-6 pt-5 pb-4 border-b shrink-0">
+          <div className="flex items-start gap-3 px-5 md:px-6 pt-5 pb-4 border-b border-slate-200/80 shrink-0">
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="text-lg md:text-xl font-bold text-gray-900 leading-tight">{title}</h2>
-              {subtitle && <p className="mt-0.5 text-sm text-gray-500">{subtitle}</p>}
+              <h2 id={titleId} className="text-lg md:text-xl font-bold tracking-tight text-slate-900 leading-tight">{title}</h2>
+              {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
             </div>
-            <button type="button" onClick={onClose} className="-mr-1 p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100" aria-label="Đóng">
+            <button type="button" onClick={onClose} className="-mr-1 p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" aria-label="Đóng">
               <XIcon className="w-5 h-5" />
             </button>
           </div>
         )}
         <div className={`flex-1 overflow-y-auto overscroll-contain ${padded ? 'px-5 md:px-6 py-5' : ''}`}>{children}</div>
         {footer && (
-          <div className="shrink-0 border-t bg-gray-50/80 px-5 md:px-6 py-3 flex flex-wrap items-center gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/80 px-5 md:px-6 py-3 flex flex-wrap items-center gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {footer}
           </div>
         )}
@@ -112,10 +112,10 @@ export const Button: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { 
   tone = 'secondary', className = '', ...props
 }) => {
   const tones = {
-    primary: 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm',
-    secondary: 'bg-white border border-gray-300 text-gray-800 hover:bg-gray-50',
-    danger: 'bg-red-600 text-white hover:bg-red-700 shadow-sm',
-    ghost: 'text-gray-600 hover:bg-gray-100',
+    primary: 'bg-teal-600 text-white hover:bg-teal-700 shadow-xs shadow-teal-900/10',
+    secondary: 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs',
+    danger: 'bg-rose-600 text-white hover:bg-rose-700 shadow-xs',
+    ghost: 'text-slate-600 hover:bg-slate-100',
   };
-  return <button type="button" {...props} className={`px-4 py-2 rounded-lg text-sm font-semibold transition disabled:opacity-50 ${tones[tone]} ${className}`} />;
+  return <button type="button" {...props} className={`px-4 py-2 rounded-xl text-sm font-semibold transition disabled:opacity-50 ${tones[tone]} ${className}`} />;
 };
