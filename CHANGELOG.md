@@ -2,6 +2,11 @@
 
 ## Chưa phát hành
 
+### Phát hành mã nguồn mở
+
+- Phát hành theo giấy phép **GNU AGPLv3** (`LICENSE`), bổ sung `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
+  `SECURITY.md`, mẫu Issue/PR song ngữ Việt – Anh, `README.md` song ngữ và `docker-compose.yml`.
+
 ### Giao diện gọn hơn, nhất là trên điện thoại
 
 - Mỗi lúc chỉ hiện một lời nhắc (sao lưu, gia phả mẫu, "Bạn là ai") và các thông báo gọn lại, nên
@@ -12,6 +17,17 @@
   hơn; nút tìm kiếm mở ô tìm rộng hết thanh trên.
 - Màn hình chào không còn hiện các trang trống; có lời mời đăng nhập để mở gia phả chung.
 - Ảnh đại diện không tải được (mất mạng, link hỏng) thì hiện chữ viết tắt thay vì ảnh vỡ.
+
+### Xin tham gia gia phả có sẵn
+
+- Mỗi người tạo gia phả riêng hoặc **xin tham gia** gia phả có sẵn mà không cần lời mời: bằng **mã tham
+  gia** 8 ký tự (link `?join=`) quản trị viên tạo, hoặc **tìm theo tên** những gia phả quản trị viên cho
+  hiện trong tìm kiếm (tìm không dấu). Mọi yêu cầu đều qua quản trị viên duyệt, kèm vai trò và chi.
+- Quản trị viên: yêu cầu chờ duyệt ở đầu mục *Thành viên* (có số đếm trong menu tài khoản), email báo khi
+  có yêu cầu mới; mã tham gia đổi hoặc tắt được, mô tả ngắn cho người tìm.
+- Người xin: email khi được nhận, xem và rút yêu cầu của mình.
+- Máy chủ: migration 4 (cột `join_code`, `listed`, `description` của `families`, bảng `join_requests`),
+  `server/joining.ts`.
 
 ### Triển khai lên Cloudflare
 

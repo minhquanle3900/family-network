@@ -66,6 +66,8 @@ export interface FamilySummary {
   members: number;
   people: number;
   pendingProposals: number;
+  /** Requests to join waiting for review (counted for admins only). */
+  pendingJoinRequests: number;
 }
 
 export interface FamilyInfo {
@@ -98,6 +100,46 @@ export interface InviteOffer extends Membership {
   invitedBy: string;
   email: string | null;
   expiresAt: string;
+}
+
+/** What someone outside a family sees of it before asking to join. */
+export interface PublicFamily {
+  id: string;
+  name: string;
+  description: string;
+  people: number;
+  members: number;
+  isMember: boolean;
+  /** Their request waiting for review, if any. */
+  requestId: string | null;
+}
+
+export interface JoinSettings {
+  joinCode: string | null;
+  listed: boolean;
+  description: string;
+}
+
+/** A request to join, as the family's admins see it. */
+export interface JoinRequest {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  message: string;
+  via: 'code' | 'search';
+  createdAt: string;
+}
+
+/** A request to join, as the person who sent it sees it. */
+export interface MyJoinRequest {
+  id: string;
+  familyId: string;
+  familyName: string;
+  message: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  reviewedAt: string | null;
 }
 
 export interface ShareLink {
@@ -205,6 +247,18 @@ export const api = {
   createShare: (id: string, label: string, expiresInDays: number | null) => request<{ shares: ShareLink[] }>('POST', family(id, '/shares'), { label, expiresInDays }),
   revokeShare: (id: string, shareId: string) => request<{ shares: ShareLink[] }>('DELETE', family(id, `/shares/${encodeURIComponent(shareId)}`)),
   shared: (token: string) => request<{ family: { name: string; version: number; updatedAt: string }; data: FamilyTreeData }>('GET', `/share/${encodeURIComponent(token)}`),
+
+  joining: (id: string) => request<{ settings: JoinSettings; requests: JoinRequest[] }>('GET', family(id, '/joining')),
+  updateJoining: (id: string, body: { code?: 'new' | 'off'; listed?: boolean; description?: string }) =>
+    request<{ settings: JoinSettings }>('PATCH', family(id, '/joining'), body),
+  approveJoin: (id: string, requestId: string, role: Role, branches: string[] | null) =>
+    request<{ requests: JoinRequest[]; members: Member[] }>('POST', family(id, `/join-requests/${encodeURIComponent(requestId)}/approve`), { role, branches }),
+  rejectJoin: (id: string, requestId: string) => request<{ requests: JoinRequest[] }>('POST', family(id, `/join-requests/${encodeURIComponent(requestId)}/reject`)),
+  familyByCode: (code: string) => request<{ family: PublicFamily }>('GET', `/join/${encodeURIComponent(code)}`),
+  searchFamilies: (query: string) => request<{ families: PublicFamily[] }>('GET', `/directory?q=${encodeURIComponent(query)}`),
+  myJoinRequests: () => request<{ requests: MyJoinRequest[] }>('GET', '/join-requests'),
+  requestJoin: (body: { code?: string; familyId?: string; message: string }) => request<{ requestId: string; requests: MyJoinRequest[] }>('POST', '/join-requests', body),
+  withdrawJoin: (requestId: string) => request<{ requests: MyJoinRequest[] }>('DELETE', `/join-requests/${encodeURIComponent(requestId)}`),
 
   proposals: (id: string, status?: ProposalStatus) => request<{ proposals: Proposal[] }>('GET', family(id, `/proposals${status ? `?status=${status}` : ''}`)),
   propose: (id: string, baseVersion: number, changes: TreeChanges, message?: string) =>

@@ -147,6 +147,26 @@ const MIGRATIONS: string[] = [
   ALTER TABLE families ADD COLUMN people INTEGER NOT NULL DEFAULT 0;
   UPDATE families SET people = (SELECT COUNT(*) FROM json_each(families.data, '$.people'));
   `,
+  `
+  -- Joining without an invitation: a code admins hand out, or a listing in the family search.
+  ALTER TABLE families ADD COLUMN join_code TEXT;
+  CREATE UNIQUE INDEX families_join_code ON families(join_code) WHERE join_code IS NOT NULL;
+  ALTER TABLE families ADD COLUMN listed INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE families ADD COLUMN description TEXT NOT NULL DEFAULT '';
+  CREATE TABLE join_requests (
+    id TEXT PRIMARY KEY,
+    family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message TEXT NOT NULL DEFAULT '',
+    via TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    reviewed_by TEXT,
+    reviewed_at TEXT
+  );
+  CREATE UNIQUE INDEX join_requests_pending ON join_requests(family_id, user_id) WHERE status = 'pending';
+  CREATE INDEX join_requests_user ON join_requests(user_id);
+  `,
 ];
 
 /** Creates or upgrades the schema. */

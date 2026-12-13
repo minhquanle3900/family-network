@@ -178,6 +178,14 @@ chữ cái đầu tên bạn khi đã đăng nhập). Không đăng nhập vẫn
 - **Mời người tham gia**: mục *Thành viên* → nhập email (app gửi thư mời) hoặc để trống để lấy **link
   mời** gửi qua Zalo, Messenger…; chọn vai trò và chi. Link dùng một lần trong 14 ngày; người nhận mở
   link, đăng nhập (hoặc tạo tài khoản) rồi bấm *Nhận lời mời*.
+- **Xin tham gia gia phả có sẵn** (không cần được mời trước): menu tài khoản → *Xin tham gia gia phả có
+  sẵn…*. Nhập **mã tham gia** 8 ký tự (hoặc mở link `?join=…`) mà người trong họ gửi, hoặc **tìm theo
+  tên** (gõ không dấu cũng được: "nguyen dong ngac" tìm thấy "Họ Nguyễn Đông Ngạc"). Viết lời nhắn mình
+  là ai trong họ rồi gửi; quản trị viên nhận email, vào mục *Thành viên* chọn vai trò, chi rồi *Duyệt*
+  hoặc *Từ chối*. Người xin nhận email khi được duyệt và theo dõi yêu cầu (rút lại được) trong cùng hộp
+  thoại. Quản trị viên bật/đổi/tắt mã và chọn **Hiện trong tìm kiếm** (kèm mô tả ngắn: quê quán, nhà thờ
+  họ…) ở cuối mục *Thành viên*. Mặc định cả hai đều tắt; người ngoài chỉ thấy tên, mô tả, số người và số
+  thành viên, không thấy cây.
 - **Link chia sẻ chỉ xem** (quản trị viên, mục *Link chia sẻ*): ai có link đều xem được gia phả mà
   không cần tài khoản, không có nút sửa. Với người còn sống, link **ẩn số điện thoại, email, địa chỉ nhà
   và ngày sinh chi tiết** (chỉ còn năm sinh). Đặt thời hạn 7/30/365 ngày hoặc không hết hạn; thu hồi bất

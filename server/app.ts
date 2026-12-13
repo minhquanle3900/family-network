@@ -11,6 +11,7 @@ import { hashPassword, verifyPassword } from './crypto';
 import { Db, transaction } from './db';
 import { ApiError, notFound } from './errors';
 import * as families from './families';
+import * as joining from './joining';
 import { GoogleProfile } from './google';
 import { emails, Mail, Mailer } from './mailer';
 import { RateLimiter } from './rateLimit';
@@ -468,6 +469,94 @@ export const createApp = (deps: AppDeps) => {
     limit(`invite-ip:${clientIp(c)}`, 60, 15 * MINUTE);
     const familyId = transaction(db, () => families.acceptInvite(db, c.req.param('token'), user.id, now()));
     return c.json({ familyId });
+  });
+
+  // --- Joining without an invitation: join codes, the family search, and requests admins review ---
+
+  const joinMessage = z.string().trim().max(500, 'Lời nhắn quá dài (tối đa 500 ký tự).').default('');
+
+  app.get('/api/families/:id/joining', (c) => {
+    const familyId = c.req.param('id');
+    requireMember(c, familyId, true);
+    return c.json({ settings: joining.joinSettings(db, familyId), requests: joining.listJoinRequests(db, familyId) });
+  });
+
+  app.patch('/api/families/:id/joining', async (c) => {
+    const familyId = c.req.param('id');
+    requireMember(c, familyId, true);
+    const body = await parseBody(c, z.object({
+      code: z.enum(['new', 'off']).optional(),
+      listed: z.boolean().optional(),
+      description: z.string().trim().max(300, 'Mô tả quá dài (tối đa 300 ký tự).').optional(),
+    }));
+    return c.json({ settings: joining.updateJoinSettings(db, familyId, body) });
+  });
+
+  app.post('/api/families/:id/join-requests/:requestId/approve', async (c) => {
+    const familyId = c.req.param('id');
+    const { user } = requireMember(c, familyId, true);
+    const body = await parseBody(c, z.object({ role, branches }));
+    const membership = families.normalizeMembership(body.role, body.branches);
+    const userId = transaction(db, () => joining.approveJoinRequest(db, { familyId, requestId: c.req.param('requestId'), membership, reviewerId: user.id, now: now() }));
+    const member = users.userById(db, userId);
+    const family = families.getFamily(db, familyId)!;
+    if (member) {
+      // The person is in either way; a lost email should not undo the approval.
+      try {
+        await mailer.send(emails.joinApproved(member.email, family.row.name, describeMembership(membership), link('family', familyId)));
+      } catch (error) { console.error('Không gửi được email:', error); }
+    }
+    return c.json({ requests: joining.listJoinRequests(db, familyId), members: families.listMembers(db, familyId) });
+  });
+
+  app.post('/api/families/:id/join-requests/:requestId/reject', (c) => {
+    const familyId = c.req.param('id');
+    const { user } = requireMember(c, familyId, true);
+    joining.rejectJoinRequest(db, { familyId, requestId: c.req.param('requestId'), reviewerId: user.id, now: now() });
+    return c.json({ requests: joining.listJoinRequests(db, familyId) });
+  });
+
+  /** A family by its join code, so the person sees which one before asking. */
+  app.get('/api/join/:code', (c) => {
+    const user = requireUser(c);
+    limit(`join-code:${user.id}`, 30, 15 * MINUTE);
+    limit(`join-code-ip:${clientIp(c)}`, 60, 15 * MINUTE);
+    const family = joining.familyByJoinCode(db, c.req.param('code'), user.id);
+    if (!family) throw new ApiError(404, 'not_found', 'Mã tham gia không đúng hoặc đã bị đổi.');
+    return c.json({ family });
+  });
+
+  app.get('/api/directory', (c) => {
+    const user = requireUser(c);
+    limit(`search:${user.id}`, 60, 15 * MINUTE);
+    return c.json({ families: joining.searchFamilies(db, c.req.query('q') ?? '', user.id) });
+  });
+
+  app.get('/api/join-requests', (c) => c.json({ requests: joining.myJoinRequests(db, requireUser(c).id, now()) }));
+
+  app.post('/api/join-requests', async (c) => {
+    const user = requireUser(c);
+    const body = await parseBody(c, z.object({ familyId: z.string().max(100).optional(), code: z.string().max(20).optional(), message: joinMessage })
+      .refine((b) => !!b.familyId || !!b.code, 'Hãy nhập mã tham gia hoặc chọn một gia phả.'));
+    limit(`join-request:${user.id}`, 20, 60 * MINUTE);
+    if (body.code) limit(`join-code:${user.id}`, 30, 15 * MINUTE);
+    const result = transaction(db, () => joining.requestToJoin(db, { familyId: body.familyId, code: body.code, userId: user.id, message: body.message, now: now() }));
+    if (result.created) {
+      const family = families.getFamily(db, result.familyId)!;
+      const who = user.name ? `${user.name} (${user.email})` : user.email;
+      for (const to of families.adminEmails(db, result.familyId, user.id)) {
+        try {
+          await mailer.send(emails.joinRequest(to, family.row.name, who, body.message, link('family', result.familyId)));
+        } catch (error) { console.error('Không gửi được email:', error); }
+      }
+    }
+    return c.json({ requestId: result.id, requests: joining.myJoinRequests(db, user.id, now()) }, result.created ? 201 : 200);
+  });
+
+  app.delete('/api/join-requests/:requestId', (c) => {
+    const user = requireUser(c);
+    joining.withdrawJoinRequest(db, c.req.param('requestId'), user.id, now());
+    return c.json({ requests: joining.myJoinRequests(db, user.id, now()) });
   });
 
   const shareUrl = (value: string) => link('share', value);

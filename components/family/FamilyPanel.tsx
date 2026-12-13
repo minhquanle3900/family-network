@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Modal, { Button } from '../ui/Modal';
 import { useDialogs } from '../ui/DialogProvider';
 import ChangeList from './ChangeList';
+import JoiningSection from './JoiningSection';
 import { useAuth } from '../../hooks/useAuth';
 import { RemoteInfo } from '../../hooks/useFamilyTree';
 import { FamilyTreeData } from '../../types';
@@ -38,7 +39,7 @@ const copy = async (text: string) => {
 };
 
 /** A link to hand out, with a copy button (falls back to selecting the text). */
-const LinkBox: React.FC<{ url: string }> = ({ url }) => {
+export const LinkBox: React.FC<{ url: string }> = ({ url }) => {
   const { notify } = useDialogs();
   return (
     <div className="flex gap-2">
@@ -49,7 +50,7 @@ const LinkBox: React.FC<{ url: string }> = ({ url }) => {
 };
 
 /** Role and, for an editor, the branches (chi) they may edit; none ticked means the whole tree. */
-const RolePicker: React.FC<{ value: Membership; branches: string[]; onChange: (m: Membership) => void }> = ({ value, branches, onChange }) => (
+export const RolePicker: React.FC<{ value: Membership; branches: string[]; onChange: (m: Membership) => void }> = ({ value, branches, onChange }) => (
   <div className="space-y-2">
     <select
       value={value.role}
@@ -161,6 +162,7 @@ const MembersTab: React.FC<{ info: RemoteInfo; data: FamilyTreeData; onSynced: (
 
   return (
     <div className="space-y-6">
+      {isAdmin && <JoiningSection familyId={info.familyId} part="requests" branches={branches} onMembers={setMembers} />}
       <section>
         <h3 className="font-bold text-gray-900 mb-2">Thành viên {members && <span className="font-normal text-gray-500">({members.length})</span>}</h3>
         {!members ? <p className="text-sm text-gray-500">Đang tải…</p> : (
@@ -226,6 +228,8 @@ const MembersTab: React.FC<{ info: RemoteInfo; data: FamilyTreeData; onSynced: (
           )}
         </section>
       )}
+
+      {isAdmin && <JoiningSection familyId={info.familyId} part="settings" />}
     </div>
   );
 };

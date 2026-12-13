@@ -1,5 +1,5 @@
 /**
- * One-time parameters in the page address (?login=, ?reset=, ?invite=, ?share=, ?family=):
+ * One-time parameters in the page address (?login=, ?reset=, ?invite=, ?join=, ?share=, ?family=):
  * read once, then removed so a reload, a bookmark or a shared screenshot does not carry them.
  */
 export const readParam = (name: string): string | null => new URLSearchParams(window.location.search).get(name);

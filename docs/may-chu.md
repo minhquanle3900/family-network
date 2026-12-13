@@ -126,6 +126,11 @@ Mọi đường dẫn bắt đầu bằng `/api`; lỗi trả về `{ error, cod
 | GET, PATCH, DELETE | `/families/:id/members[/:userId]` | Thành viên, vai trò và chi, rời / mời ra |
 | GET, POST, DELETE | `/families/:id/invites[/:id]` | Lời mời (link dùng một lần, 14 ngày) |
 | GET, POST | `/invites/:token[/accept]` | Xem và nhận lời mời |
+| GET, PATCH | `/families/:id/joining` | Quản trị: mã tham gia, hiện trong tìm kiếm, mô tả; yêu cầu chờ duyệt |
+| POST | `/families/:id/join-requests/:id/approve\|reject` | Quản trị duyệt (chọn vai trò, chi) hoặc từ chối |
+| GET | `/join/:code` | Gia phả theo mã tham gia (tên, mô tả, số người) |
+| GET | `/directory?q=` | Tìm gia phả đã bật hiện trong tìm kiếm (không dấu) |
+| GET, POST, DELETE | `/join-requests[/:id]` | Yêu cầu tham gia của mình: xem, gửi, rút |
 | GET, POST, DELETE | `/families/:id/shares[/:id]` | Link chia sẻ chỉ xem |
 | GET | `/share/:token` | Gia phả qua link chia sẻ (đã ẩn thông tin riêng tư) |
 | GET, POST | `/families/:id/proposals` | Đề xuất; gửi đề xuất |
