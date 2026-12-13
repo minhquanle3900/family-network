@@ -19,9 +19,24 @@ mỗi giá trị trong Durable Object tối đa 2 MB. Máy chủ Node dùng cùn
 
 ## Cần gì
 
-- Tài khoản Cloudflare có gói **Workers Paid** (5 USD/tháng). Gói Free giới hạn 10 ms CPU mỗi yêu
-  cầu, không đủ cho băm mật khẩu (scrypt) và lưu thay đổi trên cây lớn.
+- Tài khoản Cloudflare (**gói Free** chạy được đầy đủ Worker + SQLite Durable Object; trên Cloudflare
+  Workers ứng dụng tự dùng Web Crypto `PBKDF2-SHA256` để vừa giới hạn 10 ms CPU mỗi yêu cầu của gói
+  Free. Với gia phả rất lớn vài nghìn người hoặc lưu lượng cao, nên dùng gói **Workers Paid** 5 USD/tháng).
 - Node.js 22.5 trở lên, `npm install` (cài cả `wrangler`).
+
+## Tự động triển khai (CI/CD với GitHub Actions)
+
+Repo có sẵn workflow [.github/workflows/deploy-cloudflare.yml](../.github/workflows/deploy-cloudflare.yml)
+tự động chạy `typecheck`, `test`, `build` và deploy lên Cloudflare mỗi khi push vào `main`.
+
+Trong GitHub repo → **Settings → Secrets and variables → Actions**, thêm 2 secret:
+
+| Secret | Giá trị |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | API Token tạo tại Cloudflare Dashboard (template **Edit Cloudflare Workers**) |
+| `CLOUDFLARE_ACCOUNT_ID` | Account ID (xem bằng `npx wrangler whoami` hoặc trên Cloudflare Dashboard) |
+
+Nếu fork repo mà chưa đặt `CLOUDFLARE_API_TOKEN`, workflow chỉ chạy kiểm thử & build rồi bỏ qua bước deploy.
 
 ## Chạy thử trên máy
 

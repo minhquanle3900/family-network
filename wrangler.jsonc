@@ -26,5 +26,8 @@
     "GOOGLE_CLIENT_ID": ""
   },
   // Secret, set with `npx wrangler secret put RESEND_API_KEY`: without it emails only go to the logs.
-  "observability": { "enabled": true }
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  }
 }
