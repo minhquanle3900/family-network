@@ -54,9 +54,9 @@ npx wrangler login       # một lần, mở trình duyệt để đăng nhập 
 npm run cf:deploy        # typecheck, test, build, rồi wrangler deploy
 ```
 
-Lần đầu Wrangler tạo Worker `gia-pha` và Durable Object `GiaPhaServer` (migration `v1` trong
-`wrangler.jsonc`), in ra địa chỉ `https://gia-pha.<tên-tài-khoản>.workers.dev`. Gắn tên miền riêng:
-Cloudflare dashboard → Workers & Pages → gia-pha → Settings → Domains & Routes.
+Lần đầu Wrangler tạo Worker `family-network` và Durable Object `GiaPhaServer` (migration `v1` trong
+`wrangler.jsonc`), in ra địa chỉ `https://family-network.<tên-tài-khoản>.workers.dev`. Gắn tên miền riêng:
+Cloudflare dashboard → Workers & Pages → family-network → Settings → Domains & Routes.
 
 ## Cấu hình
 

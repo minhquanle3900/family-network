@@ -2,7 +2,7 @@
 // SQLite-backed Durable Object. See docs/cloudflare.md.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "gia-pha",
+  "name": "family-network",
   "main": "server/worker/index.ts",
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],
