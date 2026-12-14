@@ -40,8 +40,8 @@ const MINUTE = 60_000;
 
 // --- Request bodies ---
 
-const email = z.string({ required_error: 'Hãy nhập email.' }).trim().toLowerCase().email('Email không hợp lệ.').max(254);
-const password = z.string({ required_error: 'Hãy nhập mật khẩu.' }).min(8, 'Mật khẩu cần ít nhất 8 ký tự.').max(200, 'Mật khẩu quá dài.');
+const email = z.string({ error: (issue) => issue.input === undefined ? 'Hãy nhập email.' : undefined }).trim().toLowerCase().email('Email không hợp lệ.').max(254);
+const password = z.string({ error: (issue) => issue.input === undefined ? 'Hãy nhập mật khẩu.' : undefined }).min(8, 'Mật khẩu cần ít nhất 8 ký tự.').max(200, 'Mật khẩu quá dài.');
 const name = z.string().trim().max(100, 'Tên quá dài.');
 const code = z.string().trim().regex(/^\d{6}$/, 'Mã gồm 6 chữ số.');
 const token = z.string().min(16).max(200);
