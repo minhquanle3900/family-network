@@ -38,6 +38,11 @@ interface ModalProps {
 const Modal: React.FC<ModalProps> = ({ open, onClose, title, subtitle, header, footer, size = 'md', layer = 50, padded = true, children }) => {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  // A child's autoFocus runs before effects, so remember the opener before mounting the portal.
+  if (open && !dialogRef.current && typeof document !== 'undefined') {
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+  }
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -47,20 +52,48 @@ const Modal: React.FC<ModalProps> = ({ open, onClose, title, subtitle, header, f
     stack.push(id);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
+    const previouslyFocused = returnFocusRef.current;
+    const dialog = dialogRef.current;
+    dialog?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && stack[stack.length - 1] === id) {
+      if (stack[stack.length - 1] !== id || !dialog) return;
+      if (e.key === 'Escape') {
         e.stopPropagation();
         onCloseRef.current();
+      } else if (e.key === 'Tab' && !e.defaultPrevented) {
+        const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
+          'a[href], button, input, select, textarea, [tabindex]',
+        )).filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]')
+          && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        const current = document.activeElement;
+        if (!first) {
+          e.preventDefault();
+          dialog.focus({ preventScroll: true });
+        } else if (e.shiftKey && (current === first || current === dialog || !dialog.contains(current))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (current === last || !dialog.contains(current))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    const onFocus = (e: FocusEvent) => {
+      if (stack[stack.length - 1] === id && dialog && e.target instanceof Node && !dialog.contains(e.target)) {
+        dialog.focus({ preventScroll: true });
       }
     };
     window.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocus);
     return () => {
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocus);
+      const wasTopmost = stack[stack.length - 1] === id;
       stack.splice(stack.indexOf(id), 1);
       if (stack.length === 0) document.body.style.overflow = previousOverflow;
-      previouslyFocused?.focus?.();
+      if (wasTopmost && previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
     };
   }, [open, titleId]);
 
