@@ -600,7 +600,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 <path d="M12 7.2V12m0 0H6.5v3.8M12 12h5.5v3.8" />
               </svg>
             </span>
-            <span className="hidden min-[1800px]:block text-left leading-tight">
+            <span className="hidden min-[112.5rem]:block text-left leading-tight">
               <span className="block text-sm font-semibold tracking-tight text-zinc-900">Gia phả</span>
               <span className="block text-xs text-zinc-500 max-w-[10rem] truncate">{rootPerson ? `Dòng họ ${rootPerson.name}` : 'Dòng họ'}</span>
             </span>
@@ -619,8 +619,8 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
               >
                 <Icon className="w-4 h-4" />
                 {/* Keep full names for widths that also fit the search and account actions. */}
-                <span className="hidden xl:inline min-[1800px]:hidden">{shortLabel}</span>
-                <span className="hidden min-[1800px]:inline">{label}</span>
+                <span className="hidden xl:inline min-[112.5rem]:hidden">{shortLabel}</span>
+                <span className="hidden min-[112.5rem]:inline">{label}</span>
               </a>
             ))}
           </nav>}
