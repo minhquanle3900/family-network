@@ -600,7 +600,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 <path d="M12 7.2V12m0 0H6.5v3.8M12 12h5.5v3.8" />
               </svg>
             </span>
-            <span className="hidden 2xl:block text-left leading-tight">
+            <span className="hidden min-[1800px]:block text-left leading-tight">
               <span className="block text-sm font-semibold tracking-tight text-zinc-900">Gia phả</span>
               <span className="block text-xs text-zinc-500 max-w-[10rem] truncate">{rootPerson ? `Dòng họ ${rootPerson.name}` : 'Dòng họ'}</span>
             </span>
@@ -618,9 +618,9 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 aria-label={label}
               >
                 <Icon className="w-4 h-4" />
-                {/* Short names from 1280 px, full names where there is room for seven of them. */}
-                <span className="hidden xl:inline 2xl:hidden">{shortLabel}</span>
-                <span className="hidden 2xl:inline">{label}</span>
+                {/* Keep full names for widths that also fit the search and account actions. */}
+                <span className="hidden xl:inline min-[1800px]:hidden">{shortLabel}</span>
+                <span className="hidden min-[1800px]:inline">{label}</span>
               </a>
             ))}
           </nav>}
@@ -629,7 +629,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
 
           {hasPeople && (
           <div
-            className={isMobileSearchOpen ? 'absolute inset-0 z-40 bg-white flex items-center gap-2 px-3' : 'relative hidden sm:block'}
+            className={isMobileSearchOpen ? 'absolute inset-0 z-40 bg-white flex items-center gap-2 px-3' : 'relative hidden xl:block min-w-24 w-48 focus-within:w-72 transition-[width]'}
             ref={searchContainerRef}
           >
             <div className="relative flex-1">
@@ -643,7 +643,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }}
-                className={`${isMobileSearchOpen ? 'w-full' : 'w-48 focus:w-64 md:focus:w-72'} pl-9 pr-3 py-1.5 text-sm rounded-lg bg-zinc-100 border border-transparent focus:bg-white focus:border-zinc-400 focus:outline-hidden transition-all`}
+                className="w-full min-w-0 pl-9 pr-3 py-1.5 text-sm rounded-lg bg-zinc-100 border border-transparent focus:bg-white focus:border-zinc-400 focus:outline-hidden transition-all"
                 aria-label="Tìm thành viên"
               />
             </div>
@@ -682,7 +682,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
           {hasPeople && (
             <button
               onClick={() => setIsMobileSearchOpen(true)}
-              className="sm:hidden p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition"
+              className="xl:hidden p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition"
               aria-label="Tìm thành viên"
               title="Tìm thành viên"
             >
