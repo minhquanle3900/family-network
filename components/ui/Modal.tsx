@@ -38,6 +38,11 @@ interface ModalProps {
 const Modal: React.FC<ModalProps> = ({ open, onClose, title, subtitle, header, footer, size = 'md', layer = 50, padded = true, children }) => {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  // A child's autoFocus runs before effects, so remember the opener before mounting the portal.
+  if (open && !dialogRef.current && typeof document !== 'undefined') {
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+  }
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -47,7 +52,7 @@ const Modal: React.FC<ModalProps> = ({ open, onClose, title, subtitle, header, f
     stack.push(id);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const previouslyFocused = returnFocusRef.current;
     const dialog = dialogRef.current;
     dialog?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
