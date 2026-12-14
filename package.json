@@ -44,7 +44,7 @@
     "cf:deploy": "npm run typecheck && npm test && vite build && wrangler deploy"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.19",
+    "@hono/node-server": "^2.1.11",
     "hono": "^4.13.26",
     "html-to-image": "1.11.11",
     "jose": "^6.2.13",
@@ -54,7 +54,7 @@
     "react-dom": "^19.2.0",
     "react-leaflet": "^5.0.0",
     "reactflow": "^11.11.4",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",
