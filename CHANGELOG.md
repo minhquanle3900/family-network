@@ -29,6 +29,12 @@
 - Máy chủ: migration 4 (cột `join_code`, `listed`, `description` của `families`, bảng `join_requests`),
   `server/joining.ts`.
 
+### Sửa lỗi
+
+- Gia phả lớn không còn làm hỏng emoji và chữ Hán/Nôm hiếm (như 𡨸) nằm đúng chỗ văn bản được tách thành
+  nhiều phần. Ký tự đã hỏng thành `�` trước bản sửa này không tự khôi phục được; cần nhập lại hoặc khôi
+  phục từ file sao lưu.
+
 ### Triển khai lên Cloudflare
 
 - Cả ứng dụng và máy chủ chạy trên Cloudflare: ứng dụng là static assets của Worker, máy chủ chạy

@@ -208,8 +208,12 @@ const BLOB_PREFIX = '@blob:';
 export const putText = (db: Db, text: string, familyId: string, newId: () => string): string => {
   if (text.length <= INLINE_MAX) return text;
   const id = newId();
-  for (let seq = 0, at = 0; at < text.length; seq += 1, at += INLINE_MAX) {
-    run(db, 'INSERT INTO blobs (id, seq, family_id, part) VALUES (?, ?, ?, ?)', id, seq, familyId, text.slice(at, at + INLINE_MAX));
+  for (let seq = 0, at = 0; at < text.length; seq += 1) {
+    let end = Math.min(at + INLINE_MAX, text.length);
+    // An emoji or a rare Han/Nôm character takes two units; UTF-8 cannot store half of one.
+    if (text.codePointAt(end - 1)! > 0xffff) end -= 1;
+    run(db, 'INSERT INTO blobs (id, seq, family_id, part) VALUES (?, ?, ?, ?)', id, seq, familyId, text.slice(at, end));
+    at = end;
   }
   return `${BLOB_PREFIX}${id}`;
 };
