@@ -995,14 +995,14 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
               ) : <>
               {viewMode === 'tree' && (
                 displayRootId ? (
-                   // Fills the rest of the screen under the toolbar; banners float over the canvas.
+                   // Reserve a row for relationship hints so they do not cover the canvas.
                    <div
                      ref={treeBoxRef}
-                     className="relative w-full h-[calc(100dvh-330px)] md:h-[calc(100vh-200px)] min-h-[420px] rounded-xl border shadow-sm overflow-hidden [--tree-gap:5.25rem] md:[--tree-gap:1.25rem]"
+                     className="relative flex flex-col w-full h-[calc(100dvh-330px)] md:h-[calc(100vh-200px)] min-h-[420px] rounded-xl border shadow-sm overflow-hidden [--tree-gap:5.25rem] md:[--tree-gap:1.25rem]"
                      style={treeTop !== null ? { height: `calc(100dvh - ${treeTop}px - var(--tree-gap))` } : undefined}
                    >
                         {(isLinkingMode || (highlightPath && highlightPath.length > 1)) && (
-                          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-10 max-w-[90%] bg-purple-50/95 border border-purple-300 text-purple-900 px-4 py-2 rounded-full shadow-md flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
+                          <div className="shrink-0 self-center my-2 max-w-[90%] bg-purple-50/95 border border-purple-300 text-purple-900 px-4 py-2 rounded-full shadow-md flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
                             {isLinkingMode ? (
                               <>
                                 <span>{linkingState.person1 ? <>Đã chọn <b>{linkingState.person1.name}</b> — bấm người thứ hai</> : 'Xác định quan hệ: bấm vào người thứ nhất'}</span>
@@ -1016,6 +1016,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                             )}
                           </div>
                         )}
+                        <div className="min-h-0 flex-1">
                         <ReactFlowFamilyTree
                             rootId={displayRootId}
                             people={people}
@@ -1033,6 +1034,7 @@ const App: React.FC<AppProps> = ({ source = LOCAL, loadKey = 'default', onSwitch
                             meId={meId}
                             kinship={displayOptions.showKinship ? kinship : null}
                         />
+                        </div>
                    </div>
                 ) : null
               )}
